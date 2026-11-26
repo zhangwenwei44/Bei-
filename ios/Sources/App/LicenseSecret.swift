@@ -5,20 +5,25 @@ import Foundation
 /// 授权码 = SHA256("密钥|设备ID") 的十六进制前 16 位，App 本地重算校验，
 /// 不联网、无服务器、永久有效。
 ///
-/// ⚠️ 仓库是公开的：这里保留一份默认密钥，保证不配置任何东西也能构建出可用的包。
-/// 若要防止别人照着源码自己签发授权码，请在 GitHub 仓库
-/// Settings → Secrets and variables → Actions 新增 Secret `LICENSE_SECRET`，
-/// CI 会用真实密钥覆盖本文件（见 .github/workflows/build-ios.yml）。
-/// 注意：切换密钥后旧授权码会失效，需要重新发放。
+/// 🔴 2026-11-26 安全加固：源码里放的是**废弃占位密钥**，真实密钥只存在于
+/// GitHub Actions Secret `LICENSE_SECRET`，CI 构建时整体覆盖本文件
+/// （见 .github/workflows/build-ios.yml 的 Inject license secret 步骤）。
+///
+/// 之前仓库是公开的、还有公开 fork，旧密钥早已泄露 —— 任何人拿旧源码 /
+/// 旧 IPA 都能照着算法自己签授权码。现在：
+///  · 源码（含 fork、git 历史）里再也拿不到可用的真实密钥；
+///  · 本地直接 build（无 Secret）用的是占位值，签不出能激活正式包的码；
+///  · 只有走 CI、注入了 Secret 的产物才有真密钥。
+/// 注意：切换密钥后旧授权码全部失效，需要用新包里的生成器重新发放。
 enum LicenseSecret {
-    // 分段拼接：避免整串明文连续出现在二进制的字符串表里
+    // 占位值：不是真密钥，故意写成全 0，本地裸构建无法签出有效码。
     private static let parts = [
-        "617c9ed9",
-        "46bb4ae7",
-        "0429a0f5",
-        "b2145c78",
-        "5763758f",
-        "928a877b",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
     ]
 
     static var value: String { parts.joined() }

@@ -48,6 +48,13 @@ final class LicenseManager: ObservableObject {
             defaultsKey: deviceIDDefaultsKey
         )
         isActivated = restoreActivation(for: deviceID)
+        // 🔴 2026-11-26：检测到动态调试 / 注入 / 二进制被改 → 强制未激活。
+        //    别人就算 hook 掉授权码校验，也过不了这一关（AppIntegrityGuard 在独立进程阶段
+        //    取 P_TRACED / dyld image / 二进制 hash，改包后 hash 必变）。
+        if AppIntegrityGuard.shared.isCompromised && isActivated {
+            isActivated = false
+            Log.error("授权", "完整性校验未通过，已撤销激活状态")
+        }
         Log.info("授权", "设备ID=\(deviceID) 已激活=\(isActivated)")
     }
 
@@ -115,6 +122,11 @@ final class LicenseManager: ObservableObject {
 
     @discardableResult
     func activate(code: String) -> Bool {
+        // 被篡改的包即便输对授权码也拒绝激活。
+        guard !AppIntegrityGuard.shared.isCompromised else {
+            Log.error("授权", "完整性校验未通过，拒绝激活")
+            return false
+        }
         let normalized = Self.normalize(code)
         guard !normalized.isEmpty else { return false }
         guard normalized == Self.expectedCode(for: deviceID) else {

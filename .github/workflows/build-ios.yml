@@ -42,10 +42,25 @@ jobs:
           LICENSE_SECRET: ${{ secrets.LICENSE_SECRET }}
         run: |
           if [ -n "$LICENSE_SECRET" ]; then
-            printf 'import Foundation\n\nenum LicenseSecret {\n    private static let parts = ["%s"]\n    static var value: String { parts.joined() }\n}\n' "$LICENSE_SECRET" > ios/Sources/App/LicenseSecret.swift
-            echo "已注入仓库 Secret 作为授权密钥"
+            # 🔴 2026-11-26：切成长度≤8 的片段写入，避免整串密钥连续出现在
+            #    二进制 __cstring 里被 strings 一把捞走。运行时 joined() 拼回。
+            SECRET="$LICENSE_SECRET" python3 - <<'PY' > ios/Sources/App/LicenseSecret.swift
+          import os
+          s = os.environ["SECRET"]
+          parts = [s[i:i+8] for i in range(0, len(s), 8)]
+          lines = ",\n".join('        "%s"' % p for p in parts)
+          print('import Foundation\n')
+          print('/// CI 注入的真实授权密钥（切段存储，源码与二进制里均无连续明文）。')
+          print('enum LicenseSecret {')
+          print('    private static let parts = [')
+          print(lines)
+          print('    ]')
+          print('    static var value: String { parts.joined() }')
+          print('}')
+          PY
+            echo "已注入仓库 Secret 作为授权密钥（切 ${#LICENSE_SECRET} 位 / $((${#LICENSE_SECRET}/8)) 段）"
           else
-            echo "未配置 LICENSE_SECRET，使用源码里的默认授权密钥"
+            echo "::warning::未配置 LICENSE_SECRET，将使用源码里的占位密钥（激活功能不可用）"
           fi
 
       # 🔴 内置音源的两种来源（v2.9.22 起）：
@@ -346,6 +361,34 @@ jobs:
           if command -v ldid >/dev/null 2>&1; then
             ldid -S"Payload/AuroraMusic.app" || echo "ldid pseudo-sign failed, continuing"
           fi
+
+          # 🔴 2026-11-26 防篡改：把主二进制「代码区」的 SHA256 写进 Info.plist。
+          #    只 hash 到 LC_CODE_SIGNATURE 之前 —— TrollStore/AppSync 安装时会重签
+          #    （只改尾部签名段），代码区不变 → 合法用户不会被误判成改包。
+          BIN="Payload/AuroraMusic.app/AuroraMusic"
+          PLIST="Payload/AuroraMusic.app/Info.plist"
+          BIN_HASH=$(python3 - "$BIN" <<'PY'
+          import sys, struct, hashlib
+          data = open(sys.argv[1], 'rb').read()
+          cut = len(data)
+          if data[:4] in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe'):
+              is64 = data[4] == 0x0f
+              ncmds = struct.unpack_from('<I', data, 16)[0]
+              off = 32 if is64 else 28
+              for _ in range(ncmds):
+                  if off + 8 > len(data): break
+                  cmd, size = struct.unpack_from('<II', data, off)
+                  if cmd == 0x1d and off + 16 <= len(data):  # LC_CODE_SIGNATURE
+                      cut = struct.unpack_from('<I', data, off + 8)[0]
+                      break
+                  off += size
+          print(hashlib.sha256(data[:cut]).hexdigest())
+          PY
+          )
+          /usr/libexec/PlistBuddy -c "Set :AuroraExecutableHash $BIN_HASH" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :AuroraExecutableHash string $BIN_HASH" "$PLIST"
+          echo "AuroraExecutableHash=$BIN_HASH"
+
           zip -qry "AuroraMusic-$(git describe --tags --always 2>/dev/null || echo dev).ipa" Payload
           rm -rf Payload
           ls -lh *.ipa
