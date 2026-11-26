@@ -40,7 +40,7 @@ enum RemoteGate {
     /// 不让正版用户被锁在外面；一旦 Secret 配好即自动升级为服务端根治门禁。
     static func isEntitled() -> Bool {
         guard GateConfig.isConfigured else { return true }
-        guard let text = credText, let ok = decodeAndVerify(text), ok else { return false }
+        guard let text = credText, decodeAndVerify(text) else { return false }
         return true
     }
 
@@ -102,7 +102,7 @@ enum RemoteGate {
                 return .failed(msg)
             }
             // 服务端返回凭证后，本地先验签再落盘（防止中间人塞假凭证）。
-            guard let ok = decodeAndVerify(credential), ok else { return .failed("bad signature") }
+            guard decodeAndVerify(credential) else { return .failed("bad signature") }
             credText = credential
             return .ok
         } catch {
