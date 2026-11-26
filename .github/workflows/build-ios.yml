@@ -75,11 +75,21 @@ jobs:
       # 注意：仓库版本优先 —— 解包后逐个比对，仓库里已有的同名文件直接跳过，
       # 避免 CDN 缓存把旧脚本（或已下架的 changqing.js）塞回来。
       - name: Fetch bundled sources from release asset
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          URL="https://github.com/${{ github.repository }}/releases/download/v2.5.0/bundled-sources.tar.gz"
+          set -eo pipefail
+          # 🔴 2026-11-26：仓库转私有后，v2.5.0 的 release asset 对匿名 curl 返回 404。
+          #    这步本来就是「可选补充」（仓库内已有 luoxue.js），失败必须静默跳过、
+          #    绝不能阻断构建。用 -L 的 header + token 兼容私有仓库，且整体吞掉失败。
+          SRC_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v2.5.0/bundled-sources.tar.gz"
           mkdir -p ios/BundledSources /tmp/bundled
-          if curl -fsSL --retry 3 --max-time 120 "$URL" -o /tmp/bundled.tar.gz; then
+          OK=0
+          curl -fsSL --retry 2 --max-time 90 \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/octet-stream" \
+            "$SRC_URL" -o /tmp/bundled.tar.gz && OK=1 || OK=0
+          if [ "$OK" = "1" ]; then
             tar -xzf /tmp/bundled.tar.gz -C /tmp/bundled
             # 只把仓库里没有的脚本搬进去，仓库版本优先
             for f in /tmp/bundled/*.js; do
@@ -100,7 +110,7 @@ jobs:
             echo "✅ 内置音源就绪："
             ls -la ios/BundledSources/
           else
-            echo "⚠️ 未找到 bundled-sources.tar.gz（$URL），只使用仓库内的内置音源"
+            echo "⚠️ 未找到 bundled-sources.tar.gz（私有仓库或资产不存在），只使用仓库内的内置音源"
           fi
 
       - name: Select Xcode
