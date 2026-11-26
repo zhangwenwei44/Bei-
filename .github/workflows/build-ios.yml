@@ -412,25 +412,37 @@ jobs:
             ldid -S"Payload/AuroraMusic.app" || echo "ldid pseudo-sign failed, continuing"
           fi
 
-          # 🔴 2026-11-26 防篡改：把主二进制「代码区」的 SHA256 写进 Info.plist。
-          #    只 hash 到 LC_CODE_SIGNATURE 之前 —— TrollStore/AppSync 安装时会重签
-          #    （只改尾部签名段），代码区不变 → 合法用户不会被误判成改包。
+          # 🔴 2026-11-26 防篡改：把主二进制「__TEXT 代码段」的 SHA256 写进 Info.plist。
+          #    必须只 hash __TEXT 段，不能 hash 整个文件：ldid 伪签名不产生 LC_CODE_SIGNATURE,
+          #    AppSync/巨魔安装又会重写 __LINKEDIT 的签名/元数据 —— 全文件 hash 必然失配，
+          #    导致合法用户输对授权码也被 poll() 拒绝（重启后任何码都提示无效）。
+          #    __TEXT 是纯代码+常量（含全部加固逻辑与符号），重签绝不改它，改它必改 hash。
           BIN="Payload/AuroraMusic.app/AuroraMusic"
           PLIST="Payload/AuroraMusic.app/Info.plist"
           BIN_HASH=$(python3 - "$BIN" <<'PY'
           import sys, struct, hashlib
           data = open(sys.argv[1], 'rb').read()
           cut = len(data)
-          if data[:4] in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe'):
-              is64 = data[4] == 0x0f
+          magic = struct.unpack_from('<I', data, 0)[0]
+          if magic in (0xfeedface, 0xfeedfacf):
+              is64 = magic == 0xfeedfacf
               ncmds = struct.unpack_from('<I', data, 16)[0]
               off = 32 if is64 else 28
               for _ in range(ncmds):
                   if off + 8 > len(data): break
                   cmd, size = struct.unpack_from('<II', data, off)
-                  if cmd == 0x1d and off + 16 <= len(data):  # LC_CODE_SIGNATURE
-                      cut = struct.unpack_from('<I', data, off + 8)[0]
-                      break
+                  if cmd == (0x19 if is64 else 0x1):  # LC_SEGMENT(_64)
+                    segname = data[off+8:off+24].split(b'\0',1)[0]
+                    if segname == b'__TEXT':
+                        if is64:
+                            fo = struct.unpack_from('<Q', data, off+40)[0]
+                            fs = struct.unpack_from('<Q', data, off+48)[0]
+                        else:
+                            fo = struct.unpack_from('<I', data, off+24)[0]
+                            fs = struct.unpack_from('<I', data, off+28)[0]
+                        cut = fo + fs
+                        break
+                  if size == 0: break
                   off += size
           print(hashlib.sha256(data[:cut]).hexdigest())
           PY

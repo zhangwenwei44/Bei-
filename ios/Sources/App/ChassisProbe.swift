@@ -89,7 +89,11 @@ final class ChassisProbe {
 
     // MARK: 二进制完整性
 
-    /// 与 CI 打包脚本用同样的算法：hash 到 LC_CODE_SIGNATURE 之前的代码区。
+    /// 与 CI 打包脚本用完全一致的算法：只 hash 主二进制的 __TEXT 段。
+    /// 🔴 2026-11-26 修复：绝不能 hash 整个文件。ldid 伪签名不产生 LC_CODE_SIGNATURE，
+    ///    AppSync/巨魔安装又会重写 __LINKEDIT 的签名/元数据 —— 全文件 hash 必然失配，
+    ///    合法用户输对授权码也会被 poll() 拒绝。__TEXT 是纯代码+常量（含全部加固逻辑
+    ///    与符号），重签绝不改它，改它必改 hash —— 防篡改有效且不误伤越狱安装。
     private static func imageIntact() -> Bool {
         guard let expected = Bundle.main.infoDictionary?[Entropy.hashKey] as? String,
               !expected.isEmpty else { return true }
@@ -98,7 +102,7 @@ final class ChassisProbe {
 
         let bytes = [UInt8](data)
         var cut = bytes.count
-        let magic = readU32(bytes, 0)
+        let magic = readU32(bytes, 0)  // 小端：32 位 0xfeedface / 64 位 0xfeedfacf
         if magic == 0xfeedface || magic == 0xfeedfacf {
             let is64 = magic == 0xfeedfacf
             let ncmds = readU32(bytes, 16)
@@ -106,9 +110,16 @@ final class ChassisProbe {
             for _ in 0..<ncmds where off + 8 <= bytes.count {
                 let cmd = readU32(bytes, off)
                 let size = readU32(bytes, off + 4)
-                if cmd == 0x1d, off + 16 <= bytes.count {
-                    cut = Int(readU32(bytes, off + 8))
-                    break
+                if cmd == (is64 ? 0x19 : 0x1), off + (is64 ? 48 : 32) <= bytes.count {
+                    // LC_SEGMENT(_64)：segname 从 cmd 起始 +8 起，16 字节
+                    let seg = String(decoding: bytes[off+8..<off+24], as: UTF8.self)
+                                  .split(separator: "\0").first.map(String.init) ?? ""
+                    if seg == "__TEXT" {
+                        let fo = is64 ? Int(readU64(bytes, off + 40)) : Int(readU32(bytes, off + 24))
+                        let fs = is64 ? Int(readU64(bytes, off + 48)) : Int(readU32(bytes, off + 28))
+                        cut = fo + fs
+                        break
+                    }
                 }
                 if size == 0 { break }
                 off += Int(size)
@@ -123,5 +134,12 @@ final class ChassisProbe {
         guard at + 4 <= bytes.count else { return 0 }
         return UInt32(bytes[at]) | (UInt32(bytes[at + 1]) << 8)
              | (UInt32(bytes[at + 2]) << 16) | (UInt32(bytes[at + 3]) << 24)
+    }
+
+    private static func readU64(_ bytes: [UInt8], _ at: Int) -> UInt64 {
+        guard at + 8 <= bytes.count else { return 0 }
+        var v: UInt64 = 0
+        for i in 0..<8 { v |= UInt64(bytes[at + i]) << UInt64(8 * i) }
+        return v
     }
 }
