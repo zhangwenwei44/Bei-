@@ -113,19 +113,20 @@ struct LicenseGeneratorView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = LicenseRecordStore.shared
 
-    /// 🔴 2026-11-26 安全加固：所有入口（包括连点 7 次版本、锁屏应急入口）
-    ///    一律要求管理员云账号密码验证。
-    ///    之前「连点 7 次免验证直接进生成器」是致命漏洞：任何人装包后连点几下
-    ///    就能照着本地算法给自己签任意设备码的授权码，源码泄露与否都挡不住。
-    ///    现在生成授权码必须先过 Supabase 管理员账号（密码不在 App 内、后台已关注册），
-    ///    只有持有管理员账号的人才能签码。
+    /// 参数保留只为兼容调用点：无论从哪个入口进来都要过管理员验证。
+    /// 🔴 2026-11-26：验证改为**双通道**——
+    ///   ① 离线管理员口令（CI 注入加盐哈希，服务器挂了也能用，拥有者自救通道）；
+    ///   ② Supabase 管理员云账号（服务器可用时同样可进）。
+    ///    之前只留云通道，服务器一挂连拥有者都进不去生成器、无法签码激活。
     let requireCloudLogin: Bool
 
     @State private var unlocked = false
-    @State private var adminEmail = ""
-    @State private var adminPassword = ""
+    @State private var offlinePasscode = ""
     @State private var passError: String?
     @State private var verifying = false
+    @State private var showCloudLogin = false
+    @State private var adminEmail = ""
+    @State private var adminPassword = ""
 
     @State private var deviceInput = ""
     @State private var noteInput = ""
@@ -177,57 +178,44 @@ struct LicenseGeneratorView: View {
         }
     }
 
-    // MARK: 管理员账号校验
+    // MARK: 管理员校验（双通道：离线口令 / 云账号）
 
     private var passcodeGate: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 40))
-                .foregroundStyle(AppStyle.accent)
-            Text("请登录管理员账号")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(AppStyle.primaryText)
-            Text("用管理员的云账号邮箱和密码进入（密码不会被保存在本机）")
-                .font(.system(size: 12))
-                .foregroundStyle(AppStyle.tertiaryText)
-                .multilineTextAlignment(.center)
-            TextField("管理员邮箱", text: $adminEmail)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.emailAddress)
-                .textContentType(.emailAddress)
-                .padding(12)
-                .background(AppStyle.surfaceHigh,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            SecureField("密码", text: $adminPassword)
-                .textContentType(.password)
-                .padding(12)
-                .background(AppStyle.surfaceHigh,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            if let err = passError {
-                Text(err).font(.system(size: 12)).foregroundStyle(.red)
-            }
-            Button {
-                passError = nil
-                verifying = true
-                Task {
-                    let ok = await LicenseAdmin.verify(email: adminEmail, password: adminPassword)
-                    await MainActor.run {
-                        verifying = false
-                        if ok {
-                            adminPassword = ""
-                            LicenseAdmin.unlock()
-                            unlocked = true
-                        } else {
-                            passError = "邮箱或密码不正确"
-                            Haptics.light()
-                        }
-                    }
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 40))
+                    .foregroundStyle(AppStyle.accent)
+                Text("管理员验证")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(AppStyle.primaryText)
+                Text("输入离线管理员口令进入（无需联网）")
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppStyle.tertiaryText)
+                    .multilineTextAlignment(.center)
+
+                SecureField("离线管理员口令", text: $offlinePasscode)
+                    .textContentType(.password)
+                    .padding(12)
+                    .background(AppStyle.surfaceHigh,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                if let err = passError {
+                    Text(err).font(.system(size: 12)).foregroundStyle(.red)
                 }
-            } label: {
-                if verifying {
-                    ProgressView().controlSize(.small)
-                } else {
+
+                Button {
+                    passError = nil
+                    if AdminPasscode.verify(offlinePasscode) {
+                        offlinePasscode = ""
+                        LicenseAdmin.unlock()
+                        unlocked = true
+                        Haptics.success()
+                    } else {
+                        passError = "口令不正确"
+                        Haptics.light()
+                    }
+                } label: {
                     Text("进入")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
@@ -235,10 +223,70 @@ struct LicenseGeneratorView: View {
                         .padding(.vertical, 12)
                         .background(AppStyle.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .buttonStyle(.plain)
+                .disabled(offlinePasscode.isEmpty)
+
+                // 云账号通道作为备用（服务器不可用时用上面的离线口令）
+                Button {
+                    withAnimation { showCloudLogin.toggle() }
+                } label: {
+                    Text(showCloudLogin ? "收起云账号登录" : "改用管理员云账号登录")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppStyle.accent)
+                }
+                .buttonStyle(.plain)
+
+                if showCloudLogin {
+                    VStack(spacing: 12) {
+                        TextField("管理员邮箱", text: $adminEmail)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.emailAddress)
+                            .textContentType(.emailAddress)
+                            .padding(12)
+                            .background(AppStyle.surfaceHigh,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        SecureField("密码", text: $adminPassword)
+                            .textContentType(.password)
+                            .padding(12)
+                            .background(AppStyle.surfaceHigh,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Button {
+                            passError = nil
+                            verifying = true
+                            Task {
+                                let ok = await LicenseAdmin.verify(email: adminEmail, password: adminPassword)
+                                await MainActor.run {
+                                    verifying = false
+                                    if ok {
+                                        adminPassword = ""
+                                        LicenseAdmin.unlock()
+                                        unlocked = true
+                                    } else {
+                                        passError = "邮箱或密码不正确（服务器不可用时请用离线口令）"
+                                        Haptics.light()
+                                    }
+                                }
+                            }
+                        } label: {
+                            if verifying {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text("用云账号进入")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(AppStyle.accent)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(AppStyle.surfaceHigh,
+                                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(verifying || adminEmail.isEmpty || adminPassword.isEmpty)
+                    }
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .disabled(verifying)
-            Spacer()
         }
         .padding(20)
         .background(AppStyle.background)

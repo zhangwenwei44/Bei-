@@ -63,6 +63,46 @@ jobs:
             echo "::warning::未配置 LICENSE_SECRET，将使用源码里的占位密钥（激活功能不可用）"
           fi
 
+      # 🔴 2026-11-26：离线管理员口令哈希注入。
+      #    生成器入口需要管理员验证；服务器不可用时不能只依赖 Supabase 云账号，
+      #    否则连拥有者自己都进不去、无法签码激活。这里把口令的加盐哈希切段注入，
+      #    包内只有哈希、无口令明文，逆向也拿不到口令。
+      - name: Inject offline admin passcode hash
+        env:
+          ADMIN_PASSCODE_HASH: ${{ secrets.ADMIN_PASSCODE_HASH }}
+        run: |
+          if [ -n "$ADMIN_PASSCODE_HASH" ]; then
+            HASH="$ADMIN_PASSCODE_HASH" python3 - <<'PY' > ios/Sources/App/AdminPasscode.swift
+          import os
+          s = os.environ["HASH"].strip().lower()
+          parts = [s[i:i+8] for i in range(0, len(s), 8)]
+          lines = ",\n".join('        "%s"' % p for p in parts)
+          print('import CryptoKit')
+          print('import Foundation\n')
+          print('/// CI 注入的离线管理员口令加盐哈希（切段存储，包内无口令明文）。')
+          print('enum AdminPasscode {')
+          print('    private static let parts = [')
+          print(lines)
+          print('    ]')
+          print('    private static let salt = "aurora.admin.gate.v1"')
+          print('    private static var storedHash: String { parts.joined().lowercased() }')
+          print('    static var isConfigured: Bool { storedHash != String(repeating: "0", count: 64) }')
+          print('    static func verify(_ input: String) -> Bool {')
+          print('        guard isConfigured else { return false }')
+          print('        let normalized = input.uppercased().filter { $0.isLetter || $0.isNumber }')
+          print('        guard !normalized.isEmpty else { return false }')
+          print('        let raw = "\\(salt)|\\(normalized)"')
+          print('        let digest = SHA256.hash(data: Data(raw.utf8))')
+          print('            .map { String(format: "%02x", $0) }.joined()')
+          print('        return digest == storedHash')
+          print('    }')
+          print('}')
+          PY
+            echo "已注入离线管理员口令哈希（切 ${#ADMIN_PASSCODE_HASH} 位 / $((${#ADMIN_PASSCODE_HASH}/8)) 段）"
+          else
+            echo "::warning::未配置 ADMIN_PASSCODE_HASH，离线管理员通道不可用"
+          fi
+
       # 🔴 内置音源的两种来源（v2.9.22 起）：
       #
       # ① 仓库内：洛雪音源6（`ios/BundledSources/luoxue.js`，MIT 许可，允许再分发）
