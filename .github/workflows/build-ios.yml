@@ -51,7 +51,7 @@ jobs:
           lines = ",\n".join('        "%s"' % p for p in parts)
           print('import Foundation\n')
           print('/// CI 注入的真实授权密钥（切段存储，源码与二进制里均无连续明文）。')
-          print('enum LicenseSecret {')
+          print('enum KeyMaterial {')
           print('    private static let parts = [')
           print(lines)
           print('    ]')

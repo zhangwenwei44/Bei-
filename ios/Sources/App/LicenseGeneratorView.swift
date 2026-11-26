@@ -152,7 +152,7 @@ struct LicenseGeneratorView: View {
     }
 
     private var computedCode: String {
-        trimmedDevice.isEmpty ? "" : LicenseManager.expectedCode(for: trimmedDevice)
+        trimmedDevice.isEmpty ? "" : SessionVault.canonicalCode(for: trimmedDevice)
     }
 
     private var filtered: [LicenseRecord] {
@@ -313,7 +313,7 @@ struct LicenseGeneratorView: View {
                         .disableAutocorrection(true)
                     if !trimmedDevice.isEmpty {
                         HStack(spacing: 8) {
-                            Text(LicenseManager.pretty(computedCode))
+                            Text(SessionVault.pretty(computedCode))
                                 .font(.system(size: 18, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(AppStyle.primaryText)
                             Spacer(minLength: 4)
@@ -328,7 +328,7 @@ struct LicenseGeneratorView: View {
                             .buttonStyle(.plain)
                         }
                         if let existed = store.code(forDeviceID: trimmedDevice) {
-                            Text("这台设备已签发过：\(LicenseManager.pretty(existed))")
+                            Text("这台设备已签发过：\(SessionVault.pretty(existed))")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.orange)
                         }
@@ -366,7 +366,7 @@ struct LicenseGeneratorView: View {
                 } else {
                     ForEach(filtered) { record in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(LicenseManager.pretty(record.code))
+                            Text(SessionVault.pretty(record.code))
                                 .font(.system(size: 14, weight: .medium, design: .monospaced))
                                 .foregroundStyle(AppStyle.primaryText)
                             Text(record.deviceID)

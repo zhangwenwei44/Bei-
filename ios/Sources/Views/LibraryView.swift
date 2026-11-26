@@ -100,7 +100,7 @@ private struct KugouProfileCard: View {
     @ObservedObject private var kugouAuth = KugouAuth.shared
     @ObservedObject private var cardBackground = ProfileCardBackground.shared
     // 🔴 2026-11-14：卡片左侧改显示本机设备ID + 授权激活状态（原「今日 N 首 / N 分」移除）。
-    @ObservedObject private var license = LicenseManager.shared
+    @ObservedObject private var license = SessionVault.shared
     // 🔴 2026-11-13：当前音频输出设备（蓝牙耳机图标 + 设备名）
     @ObservedObject private var audioRoute = AudioRouteMonitor.shared
 
@@ -281,7 +281,7 @@ private struct KugouProfileCard: View {
     /// · 已激活的设备在设备ID后面显示内置 VIP 标识（金色豪华 VIP，透明底）。
     /// · 点一下仍复制**完整设备码** —— 换授权码必须用完整码，6 位数只是展示。
     private var deviceStatus: some View {
-        let activated = license.isActivated
+        let activated = license.unsealed
         let dot = activated ? Color(red: 0.16, green: 0.76, blue: 0.38)
                             : Color(red: 1.0, green: 0.36, blue: 0.36)
         return HStack(spacing: 7) {
@@ -290,7 +290,7 @@ private struct KugouProfileCard: View {
                 .foregroundStyle(activated ? (onImage ? Color.white : dot) : dot)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    Text("设备ID \(license.displayDeviceID)")
+                    Text("设备ID \(license.displayMachine)")
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(subtitleColor)
                         .lineLimit(1)
@@ -332,7 +332,7 @@ private struct KugouProfileCard: View {
         // 整张卡片是 NavigationLink / Button 的 label：用高优先级手势复制，
         // 既不会和外链抢点击，也不嵌套 Button（iOS 15 上嵌套按钮容易失效）。
         .highPriorityGesture(TapGesture().onEnded {
-            UIPasteboard.general.string = license.deviceID
+            UIPasteboard.general.string = license.machineID
             Haptics.light()
         })
     }

@@ -3,7 +3,7 @@ import SwiftUI
 /// 🔴 v2.9.0：未激活时盖在整 App 之上的授权锁屏。
 /// 展示本机设备码（用来换授权码）+ 授权码输入框，校验通过即解锁，永久有效。
 struct LockScreenView: View {
-    @ObservedObject private var license = LicenseManager.shared
+    @ObservedObject private var license = SessionVault.shared
 
     @State private var input = ""
     @State private var errorMessage: String?
@@ -46,14 +46,14 @@ struct LockScreenView: View {
                         Text("本机设备码")
                             .font(.system(size: 11))
                             .foregroundStyle(.white.opacity(0.6))
-                        Text(license.deviceID)
+                        Text(license.machineID)
                             .font(.system(size: 15, weight: .medium, design: .monospaced))
                             .foregroundStyle(.white)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                         Button {
-                            UIPasteboard.general.string = license.deviceID
+                            UIPasteboard.general.string = license.machineID
                             Haptics.light()
                         } label: {
                             Label("复制设备码", systemImage: "doc.on.doc")
@@ -150,7 +150,7 @@ struct LockScreenView: View {
     private func attempt() {
         let code = input
         guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if license.activate(code: code) {
+        if license.admit(code: code) {
             errorMessage = nil
         } else {
             errorMessage = "授权码无效，请核对设备码后重新获取"

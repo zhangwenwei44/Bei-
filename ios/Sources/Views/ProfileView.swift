@@ -11,7 +11,7 @@ struct ProfileView: View {
     // 🔴 v2.9.8：Aurora 云账号（Supabase 邮件注册/登录 + 收藏歌单同步）
     @ObservedObject private var cloud = CloudAccount.shared
     // 🔴 v2.9.0：一机一码授权状态
-    @ObservedObject private var license = LicenseManager.shared
+    @ObservedObject private var license = SessionVault.shared
     /// 订阅迷你播放条可见性，只为在播放时给设置列表底部留出安全间距（见下方 List 的 bottom padding）。
     @ObservedObject private var mini = PlayerStore.shared.mini
     @StateObject private var updater = AppUpdater.shared
@@ -510,7 +510,7 @@ struct ProfileView: View {
             Section {
                 // 🔴 v2.9.0：授权状态 —— 点一下复制设备码（换授权码时要用）
                 Button {
-                    UIPasteboard.general.string = license.deviceID
+                    UIPasteboard.general.string = license.machineID
                     Haptics.light()
                 } label: {
                     HStack {
@@ -520,9 +520,9 @@ struct ProfileView: View {
                             LucideIcon(icon: .shield, size: 18, color: AppStyle.secondaryText)
                         }
                         Spacer()
-                        Text(license.isActivated ? "已激活" : "未激活")
+                        Text(license.unsealed ? "已激活" : "未激活")
                             .font(.system(size: 12))
-                            .foregroundStyle(license.isActivated ? AppStyle.accent : Color.red)
+                            .foregroundStyle(license.unsealed ? AppStyle.accent : Color.red)
                         LucideIcon(icon: .copy, size: 12, color: AppStyle.tertiaryText)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(AppStyle.tertiaryText)

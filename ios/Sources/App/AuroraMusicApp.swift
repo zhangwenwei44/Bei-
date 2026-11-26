@@ -11,7 +11,7 @@ struct AuroraMusicApp: App {
     // 🔴 v2.5.50：启动检查更新 —— 检测到新版本弹全屏强制更新浮层（不可关闭）
     @StateObject private var updater = AppUpdater.shared
     // 🔴 v2.9.0：一机一码授权 —— 未激活时在整 App 之上盖授权锁屏
-    @StateObject private var license = LicenseManager.shared
+    @StateObject private var license = SessionVault.shared
     // 🔴 v2.5.41：用户要求移除「启动公告」与「免责声明」——App 直接进入主界面。
     /// 🔴 注入 AppDelegate：接管 supportedInterfaceOrientations，配合 OrientationLock
     /// 实现「平时锁竖屏、横屏播放器时强制横屏」。
@@ -109,7 +109,7 @@ struct AuroraMusicApp: App {
                 // 🔴 v2.9.0：授权锁屏 —— 等启动图淡出后再盖，避免遮住启动海报；
                 // 强制更新浮层优先级更高（先更新再激活）。
                 .overlay {
-                    if !splashVisible && !updater.forceUpdateActive && !license.isActivated {
+                    if !splashVisible && !updater.forceUpdateActive && !license.unsealed {
                         LockScreenView()
                             .transition(.opacity)
                             .zIndex(300)
@@ -121,7 +121,7 @@ struct AuroraMusicApp: App {
                         Task { await updater.checkOnForeground() }
                         // 🔴 2026-11-26：回前台重检完整性（改包/注入者常在后台挂钩，
                         //    回前台再校验一次，patch 单点挡不住多时机）。
-                        license.recheckActivation()
+                        license.revalidate()
                     } else if phase == .background {
                         // 🔴 2026-11-10：退出 / 切后台时把播放头与队列落盘，
                         //    下次冷启动 restoreSession() 恢复列表，点播放从这里继续。
@@ -131,9 +131,9 @@ struct AuroraMusicApp: App {
                 // 🔴 2026-11-26：启动后延迟重检（躲过「只在启动时 patch 检测」的改包）。
                 .task {
                     try? await Task.sleep(nanoseconds: 4_000_000_000)
-                    license.recheckActivation()
+                    license.revalidate()
                     try? await Task.sleep(nanoseconds: 11_000_000_000)
-                    license.recheckActivation()
+                    license.revalidate()
                 }
         }
     }
