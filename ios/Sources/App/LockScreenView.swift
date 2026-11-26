@@ -9,6 +9,7 @@ struct LockScreenView: View {
     @State private var errorMessage: String?
     @State private var shake = false
     @State private var showGenerator = false
+    @State private var activating = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -93,20 +94,23 @@ struct LockScreenView: View {
                     }
 
                     Button(action: attempt) {
-                        Text("激活")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(
-                                LinearGradient(colors: [Color(red: 0.29, green: 0.55, blue: 0.98),
-                                                        Color(red: 0.20, green: 0.42, blue: 0.92)],
-                                               startPoint: .leading, endPoint: .trailing),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
+                        HStack(spacing: 8) {
+                            if activating { ProgressView().tint(.white) }
+                            Text(activating ? "验证中…" : "激活")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(
+                            LinearGradient(colors: [Color(red: 0.29, green: 0.55, blue: 0.98),
+                                                    Color(red: 0.20, green: 0.42, blue: 0.92)],
+                                           startPoint: .leading, endPoint: .trailing),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
                     }
                     .buttonStyle(.plain)
-                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || activating)
 
                     // 🔴 2026-11-22：QQ 群获取授权码入口（群号换新：1124217335）
                     VStack(spacing: 10) {
@@ -150,13 +154,22 @@ struct LockScreenView: View {
     private func attempt() {
         let code = input
         guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if license.admit(code: code) {
-            errorMessage = nil
-        } else {
-            errorMessage = "授权码无效，请核对设备码后重新获取"
-            Haptics.light()
-            withAnimation(.default) { shake = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { shake = false }
+        guard !activating else { return }
+        activating = true
+        errorMessage = nil
+        Task {
+            let ok = await license.admit(code: code)
+            await MainActor.run {
+                activating = false
+                if ok {
+                    errorMessage = nil
+                } else {
+                    errorMessage = "授权码无效或网络不可用，请核对设备码后重试"
+                    Haptics.light()
+                    withAnimation(.default) { shake = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { shake = false }
+                }
+            }
         }
     }
 }

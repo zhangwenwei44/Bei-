@@ -84,7 +84,11 @@ struct AuroraMusicApp: App {
                 .environmentObject(store)
                 .environmentObject(auth)
                 .preferredColorScheme(ThemeSettings.mode.colorScheme)
-                .onAppear { store.bootstrap() }
+                .onAppear {
+                    store.bootstrap()
+                    // 🔴 2026-11-27：服务端根治 —— 启动后把历史旧码换成服务端凭证 + 撤销确认。
+                    Task { await license.bootstrapAsync() }
+                }
                 // 🔴 v2.5.50：启动后台查一次版本，有新版 → 全屏强制更新浮层（无关闭按钮）
                 .task { await updater.checkForLaunch() }
                 .overlay {
@@ -119,21 +123,20 @@ struct AuroraMusicApp: App {
                 .onChange(of: scenePhase) { phase in
                     if phase == .active {
                         Task { await updater.checkOnForeground() }
-                        // 🔴 2026-11-26：回前台重检完整性（改包/注入者常在后台挂钩，
-                        //    回前台再校验一次，patch 单点挡不住多时机）。
-                        license.revalidate()
+                        // 🔴 2026-11-27：回前台重检完整性 + 服务端凭证撤销确认。
+                        Task { await license.revalidate() }
                     } else if phase == .background {
                         // 🔴 2026-11-10：退出 / 切后台时把播放头与队列落盘，
                         //    下次冷启动 restoreSession() 恢复列表，点播放从这里继续。
                         store.savePlaybackPosition()
                     }
                 }
-                // 🔴 2026-11-26：启动后延迟重检（躲过「只在启动时 patch 检测」的改包）。
+                // 🔴 2026-11-27：启动后延迟重检（躲过「只在启动时 patch 检测」的改包）。
                 .task {
                     try? await Task.sleep(nanoseconds: 4_000_000_000)
-                    license.revalidate()
+                    await license.revalidate()
                     try? await Task.sleep(nanoseconds: 11_000_000_000)
-                    license.revalidate()
+                    await license.revalidate()
                 }
         }
     }

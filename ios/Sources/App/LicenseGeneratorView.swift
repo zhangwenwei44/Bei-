@@ -72,12 +72,15 @@ enum LicenseAdmin {
     ///    把这个 key 改成 true 就能免口令进生成器签任意授权码 —— 这是「不用代码移除锁」
     ///    的最低门槛路径，必须堵死。内存态对配置文件改动免疫。
     private static var sessionUnlocked = false
+    /// 🔴 2026-11-27：管理员口令（仅内存态）——签发走服务端 /issue 时需要它鉴权。
+    private static var sessionToken = ""
 
     static var isUnlocked: Bool { sessionUnlocked }
+    static var token: String { sessionToken }
 
-    static func unlock() { sessionUnlocked = true }
+    static func unlock(token: String = "") { sessionUnlocked = true; sessionToken = token }
 
-    static func lock() { sessionUnlocked = false }
+    static func lock() { sessionUnlocked = false; sessionToken = "" }
 
     /// 🔴 v2.9.11 安全修复（真实事故，2026-11-01）：
     ///   旧版本把管理口令**硬编码进二进制**（`static let passcode = "…"`），
@@ -136,6 +139,9 @@ struct LicenseGeneratorView: View {
 
     @State private var deviceInput = ""
     @State private var noteInput = ""
+    /// 🔴 2026-11-27：授权码由服务端签发（本地无算法），点击生成后填入。
+    @State private var issuedCode = ""
+    @State private var issuing = false
     @State private var search = ""
     @State private var toast: String?
     @State private var showShare = false
@@ -151,8 +157,23 @@ struct LicenseGeneratorView: View {
         deviceInput.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var computedCode: String {
-        trimmedDevice.isEmpty ? "" : SessionVault.canonicalCode(for: trimmedDevice)
+    /// 🔴 服务端签发：没有本地算法，授权码只能由 Worker 用主密钥算出。
+    private func issueCode() {
+        guard !trimmedDevice.isEmpty, !issuing else { return }
+        issuedCode = ""
+        issuing = true
+        Task {
+            let code = await RemoteGate.issue(device: trimmedDevice, adminToken: LicenseAdmin.token)
+            await MainActor.run {
+                issuing = false
+                if let code = code {
+                    issuedCode = code
+                    toast("授权码已生成（服务端签发）")
+                } else {
+                    toast("签发失败：请检查网络与管理口令")
+                }
+            }
+        }
     }
 
     private var filtered: [LicenseRecord] {
@@ -213,8 +234,9 @@ struct LicenseGeneratorView: View {
                 Button {
                     passError = nil
                     if AdminPasscode.verify(offlinePasscode) {
+                        let token = offlinePasscode
                         offlinePasscode = ""
-                        LicenseAdmin.unlock()
+                        LicenseAdmin.unlock(token: token)
                         unlocked = true
                         Haptics.success()
                     } else {
@@ -311,14 +333,14 @@ struct LicenseGeneratorView: View {
                         .font(.system(size: 14, design: .monospaced))
                         .textInputAutocapitalization(.never)
                         .disableAutocorrection(true)
-                    if !trimmedDevice.isEmpty {
+                    if !issuedCode.isEmpty {
                         HStack(spacing: 8) {
-                            Text(SessionVault.pretty(computedCode))
+                            Text(SessionVault.pretty(issuedCode))
                                 .font(.system(size: 18, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(AppStyle.primaryText)
                             Spacer(minLength: 4)
                             Button {
-                                UIPasteboard.general.string = computedCode
+                                UIPasteboard.general.string = issuedCode
                                 toast("授权码已复制")
                             } label: {
                                 Image(systemName: "doc.on.doc")
@@ -327,30 +349,43 @@ struct LicenseGeneratorView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        if let existed = store.code(forDeviceID: trimmedDevice) {
-                            Text("这台设备已签发过：\(SessionVault.pretty(existed))")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.orange)
-                        }
+                    }
+                    if let existed = store.code(forDeviceID: trimmedDevice) {
+                        Text("这台设备已签发过：\(SessionVault.pretty(existed))")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
                     }
                 }
                 .padding(.vertical, 4)
+                .onChange(of: trimmedDevice) { _ in issuedCode = "" }
 
                 TextField("备注（选填，比如对方昵称）", text: $noteInput)
                     .font(.system(size: 14))
 
                 Button {
-                    guard !computedCode.isEmpty else { return }
-                    store.add(deviceID: trimmedDevice, code: computedCode, note: noteInput)
-                    toast("已保存到签发记录")
-                    deviceInput = ""
-                    noteInput = ""
+                    issueCode()
                 } label: {
-                    Text("生成并保存记录")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(AppStyle.accent)
+                    HStack(spacing: 8) {
+                        if issuing { ProgressView().tint(AppStyle.accent) }
+                        Text(issuing ? "生成中…" : "生成授权码（服务端签发）")
+                            .font(.system(size: 15, weight: .medium))
+                    }
                 }
-                .disabled(computedCode.isEmpty)
+                .disabled(trimmedDevice.isEmpty || issuing)
+
+                if !issuedCode.isEmpty {
+                    Button {
+                        store.add(deviceID: trimmedDevice, code: issuedCode, note: noteInput)
+                        toast("已保存到签发记录")
+                        deviceInput = ""
+                        noteInput = ""
+                        issuedCode = ""
+                    } label: {
+                        Text("保存到签发记录")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(AppStyle.accent)
+                    }
+                }
             } header: {
                 Text("签发")
             }

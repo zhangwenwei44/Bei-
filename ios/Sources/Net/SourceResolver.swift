@@ -31,6 +31,15 @@ enum SourceResolver {
             return ResolvedAudio(url: url, sourceName: "本地文件", quality: quality, isThirdParty: false)
         }
 
+        // 🔴 2026-11-27 服务端根治：在线播放/下载必须持有服务端签名凭证。
+        //    静态 patch 掉锁屏 `unsealed` 的破解版拿不到有效凭证 -> 这里直接拒绝 ->
+        //    所有在线歌曲无法解析播放地址（破解版是空壳）。本地文件不受影响。
+        //    凭证 90 天内离线可用（本地验签），正常用户无感知；凭证过期需联网续签。
+        guard RemoteGate.isEntitled() else {
+            Log.info("音源解析", "未持有有效服务端凭证，拒绝在线播放（未激活或凭证已过期）")
+            return nil
+        }
+
         // ⛔️ 永久禁用官方 gateway v5/url —— errcode=20006 鉴权失效，不再白费请求
         // if let official = await officialURL(for: song, quality: quality) { return official }
 

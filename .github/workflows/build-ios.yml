@@ -103,6 +103,33 @@ jobs:
             echo "::warning::未配置 ADMIN_PASSCODE_HASH，离线管理员通道不可用"
           fi
 
+      # 🔴 2026-11-27 服务端根治：注入授权服务端地址 + Ed25519 公钥。
+      #    公钥不是秘密（只用于验签），但必须与 Worker 部署时生成的密钥对一致，
+      #    所以走 Secret 注入。缺任一 Secret 时保留源码占位值，构建不中断（凭证功能不可用）。
+      - name: Inject entitlement gate config
+        env:
+          ENTITLEMENT_BASE_URL: ${{ secrets.ENTITLEMENT_BASE_URL }}
+          ISSUER_PUBLIC_KEY: ${{ secrets.ISSUER_PUBLIC_KEY }}
+        run: |
+          if [ -n "$ENTITLEMENT_BASE_URL" ] && [ -n "$ISSUER_PUBLIC_KEY" ]; then
+            BASE="$ENTITLEMENT_BASE_URL" PUB="$ISSUER_PUBLIC_KEY" python3 - <<'PY' > ios/Sources/App/GateConfig.swift
+          import os
+          base = os.environ["BASE"].strip().rstrip("/")
+          pub = os.environ["PUB"].strip()
+          print('import Foundation\n')
+          print('/// CI 注入：授权服务端地址 + Ed25519 公钥（与 Worker 密钥对一致）。')
+          print('enum GateConfig {')
+          print(f'    static let baseURL = "{base}"')
+          print(f'    static let issuerPublicKeyBase64 = "{pub}"')
+          print('    static var isConfigured: Bool { !baseURL.contains("YOUR-SUBDOMAIN") && !issuerPublicKeyBase64.isEmpty }')
+          print('    static var issuerPublicKeyData: Data { Data(base64Encoded: issuerPublicKeyBase64) ?? Data() }')
+          print('}')
+          PY
+            echo "已注入授权服务端配置（base=$ENTITLEMENT_BASE_URL）"
+          else
+            echo "::warning::未配置 ENTITLEMENT_BASE_URL / ISSUER_PUBLIC_KEY，凭证功能不可用（需先部署 Worker 并配置 Secret）"
+          fi
+
       # 🔴 内置音源的两种来源（v2.9.22 起）：
       #
       # ① 仓库内：洛雪音源6（`ios/BundledSources/luoxue.js`，MIT 许可，允许再分发）

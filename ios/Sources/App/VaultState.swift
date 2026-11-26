@@ -3,16 +3,17 @@ import Foundation
 import Security
 import SwiftUI
 
-/// 🔴 2026-11-26 反逆向加固（符号已混淆，与旧版 LicenseManager 二进制不兼容）。
+/// 🔴 2026-11-27 服务端根治（符号已混淆）。
 ///
-/// 一机一码离线授权：授权码 = SHA256("<密钥>|<设备码>") 的前 16 位十六进制。
-/// 授权码算法**保持不变**，历史已发放的授权码继续有效。
+/// 旧方案把「授权码算法 + 密钥」打进 App，豆包反汇编把 `unsealed` getter 改成
+/// `mov w0,#1; ret` 就能永久解锁 —— 因为判定所需的一切都在包里，patch 一处即通。
 ///
-/// 加固点：
-///  · 类型 / 属性 / 方法名不再含 license / activation / integrity 等关键字 ——
-///    按关键字搜符号的自动 patch 工具命中不到真实判定入口（蜜罐在 Obfuscation.swift）。
-///  · 所有 UserDefaults / Keychain key 运行时解码，二进制里没有连续明文。
-///  · 激活票据把「完整性派生值」混进派生：改包后即使绕过单项校验，票据也对不上。
+/// 新方案：**客户端没有任何签发能力**。
+///  · 解锁态 = 服务端 Ed25519 签名凭证（RemoteGate）+ 完整性守卫（ChassisProbe）。
+///    凭证只在服务端签发，App 只有公钥可验签。静态 patch `unsealed` 只能骗过锁屏视图，
+///    播放 / 音源门禁会再次校验 `RemoteGate.isEntitled()`，破解版是空壳。
+///  · 激活码算法 + 主密钥只在 Worker；本地 `canonicalCode` 已删除。
+///  · 历史已激活用户：启动时把 Keychain 里的旧裸码自动发服务端换签名凭证（无感迁移）。
 final class SessionVault: ObservableObject {
     static let shared = SessionVault()
 
@@ -37,76 +38,76 @@ final class SessionVault: ObservableObject {
     private let sealAcct       = Entropy.sealAcct
 
     private init() {
-        // 蜜罐保活：这条分支运行时永远不成立，但阻止编译器把诱饵函数当成死代码
-        // 优化掉 —— 让它们真实存在于二进制符号表里，供按关键字搜索的 patch 命中。
-        if ProcessInfo.processInfo.arguments.contains("--aurora-diagnostics") {
-            _ = isLicenseValid()
-            _ = checkActivation()
-            _ = verifyIntegrity()
-        }
         machineID = Self.loadOrCreateMachine(svc: keychainSvc,
                                              acct: machineAcct,
                                              defKey: machineDefKey)
-        unsealed = sealedCheck(machine: machineID)
+        unsealed = sealedSync()
     }
 
-    // MARK: - 激活票据恢复
+    // MARK: - 解锁判定（同步，无网络，可高频）
 
-    /// 校验顺序：
-    ///  ① 新格式：Keychain 票据 = SHA256(授权码|设备码|完整性派生值)，三者绑定；
-    ///  ② 旧格式：UserDefaults 里的裸授权码（兼容历史已激活用户），
-    ///     但必须额外通过完整性守卫 —— 改包者拿不到与设备码匹配的授权码。
-    private func recover(machine: String) -> Bool {
+    /// 完整性 AND 服务端凭证 AND 设备绑定。多道互相独立，patch 一处另一处仍挡住。
+    private func sealedSync() -> Bool {
+        guard ChassisProbe.shared.poll() else { return false }
+        guard RemoteGate.isEntitled() else { return false }
+        // 设备绑定：凭证里的设备码必须属于本机，防止把一个设备的凭证 copy 到别的设备安装。
+        if let d = RemoteGate.credentialDevice,
+           d.uppercased() != machineID.uppercased() { return false }
+        return true
+    }
+
+    /// 启动后异步：先做服务端撤销确认，再尝试把历史旧码迁移成新凭证。
+    func bootstrapAsync() async {
+        // 老用户迁移：本地有历史裸码但还没有服务端凭证 -> 把旧码发服务端换凭证。
+        if !RemoteGate.isEntitled(), let legacy = legacyCode(), !legacy.isEmpty {
+            _ = await RemoteGate.activate(code: legacy, device: machineID)
+        }
+        await revalidate()
+    }
+
+    /// 回前台 / 延迟重检：服务端确认撤销 + 完整性 + 凭证，任一失效立即上锁。
+    /// 网络不可达时 checkRemote 返回 nil -> 保留本地缓存凭证（90 天内离线可用）。
+    func revalidate() async {
+        _ = await RemoteGate.checkRemote()
+        let nowOK = sealedSync()
+        if self.unsealed != nowOK { self.unsealed = nowOK }
+    }
+
+    // MARK: - 激活
+
+    /// 用激活码向服务端换凭证（签发在服务端，本地算不出码）。
+    @discardableResult
+    func admit(code: String) async -> Bool {
+        guard ChassisProbe.shared.poll() else { return false }
+        let result = await RemoteGate.activate(code: code, device: machineID)
+        switch result {
+        case .ok:
+            let d = UserDefaults.standard
+            d.set(true, forKey: activatedKey)
+            d.set(Self.normalize(code), forKey: savedCodeKey)
+            unsealed = true
+            Haptics.success()
+            return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: - 历史码迁移
+
+    /// 读旧版 UserDefaults 裸码 / Keychain 裸码，仅用作「向服务端换凭证」的输入。
+    private func legacyCode() -> String? {
         let d = UserDefaults.standard
-        let expected = Self.canonicalCode(for: machine)
-        let stamp = ChassisProbe.shared.imageStamp()
-
-        // ① 绑定完整性的新票据（跨重装存活）
-        if let seal = VaultKeychain.read(svc: keychainSvc, acct: sealAcct),
-           !seal.isEmpty, seal == Self.seal(expected, machine, stamp) {
-            d.set(true, forKey: activatedKey)
-            d.set(expected, forKey: savedCodeKey)
-            return true
-        }
-
-        // ② 旧格式兜底 + 完整性守卫 + 迁移到新票据
-        if let saved = d.string(forKey: savedCodeKey), !saved.isEmpty, saved == expected {
-            guard ChassisProbe.shared.poll() else { return false }
-            d.set(true, forKey: activatedKey)
-            VaultKeychain.write(Self.seal(expected, machine, stamp), svc: keychainSvc, acct: sealAcct)
-            VaultKeychain.write(saved, svc: keychainSvc, acct: sealAcct + "2")
-            return true
-        }
-
-        // ③ 新票据缺失但 Keychain 里存着历史裸授权码（旧版本迁移路径）
+        if let saved = d.string(forKey: savedCodeKey), !saved.isEmpty { return saved }
         if let legacy = VaultKeychain.read(svc: keychainSvc, acct: sealAcct + "2"),
-           !legacy.isEmpty, legacy == expected {
-            guard ChassisProbe.shared.poll() else { return false }
-            VaultKeychain.write(Self.seal(expected, machine, stamp), svc: keychainSvc, acct: sealAcct)
-            return true
-        }
-
-        return false
+           !legacy.isEmpty { return legacy }
+        return nil
     }
 
-    // MARK: - 授权码
+    // MARK: - 激活码格式化（纯展示，无算法）
 
     static func normalize(_ code: String) -> String {
         code.uppercased().filter { $0.isLetter || $0.isNumber }
-    }
-
-    /// 授权码算法与历史版本完全一致（生成器也用它）。
-    static func canonicalCode(for machine: String) -> String {
-        let raw = "\(KeyMaterial.value)|\(machine.uppercased())"
-        let digest = SHA256.hash(data: Data(raw.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined().prefix(16).uppercased()
-    }
-
-    /// 绑定完整性的派生票据。
-    private static func seal(_ code: String, _ machine: String, _ stamp: String) -> String {
-        let raw = "\(code)|\(machine.uppercased())|\(stamp)"
-        return SHA256.hash(data: Data(raw.utf8))
-            .map { String(format: "%02x", $0) }.joined()
     }
 
     static func pretty(_ code: String) -> String {
@@ -119,40 +120,6 @@ final class SessionVault: ObservableObject {
                 return String(s[start..<end])
             }
             .joined(separator: "-")
-    }
-
-    // MARK: - 多因子判定
-
-    /// 完整性因子 AND 授权码/设备因子，两道互相独立：
-    /// 只 patch 掉其中一处，另一处仍挡住。
-    private func sealedCheck(machine: String) -> Bool {
-        guard ChassisProbe.shared.poll() else { return false }
-        return recover(machine: machine)
-    }
-
-    /// 回前台 / 延迟多时机重检：任一因子失效立即上锁。
-    func revalidate() {
-        let nowOK = sealedCheck(machine: machineID)
-        DispatchQueue.main.async {
-            if self.unsealed != nowOK { self.unsealed = nowOK }
-        }
-    }
-
-    @discardableResult
-    func admit(code: String) -> Bool {
-        guard ChassisProbe.shared.poll() else { return false }
-        let normalized = Self.normalize(code)
-        guard !normalized.isEmpty else { return false }
-        guard normalized == Self.canonicalCode(for: machineID) else { return false }
-        let d = UserDefaults.standard
-        d.set(true, forKey: activatedKey)
-        d.set(normalized, forKey: savedCodeKey)
-        let stamp = ChassisProbe.shared.imageStamp()
-        VaultKeychain.write(Self.seal(normalized, machineID, stamp), svc: keychainSvc, acct: sealAcct)
-        VaultKeychain.write(normalized, svc: keychainSvc, acct: sealAcct + "2")
-        unsealed = true
-        Haptics.success()
-        return true
     }
 
     // MARK: - 设备码
@@ -176,7 +143,7 @@ final class SessionVault: ObservableObject {
 
 // MARK: - 极简 Keychain 读写
 
-private enum VaultKeychain {
+enum VaultKeychain {
     static func read(svc: String, acct: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -204,5 +171,14 @@ private enum VaultKeychain {
         if status == errSecDuplicateItem {
             SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         }
+    }
+
+    static func delete(svc: String, acct: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: svc,
+            kSecAttrAccount as String: acct,
+        ]
+        _ = SecItemDelete(query as CFDictionary)
     }
 }

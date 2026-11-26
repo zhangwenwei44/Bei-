@@ -58,6 +58,10 @@ singer*.html
 p1.jpg
 *.tmp
 
+# 授权服务密钥（严禁提交：泄露 = 任何人都能签凭证）
+worker/.secrets.local.json
+worker/.dev.vars
+
 # CI 临时产物 / 一次性抓取脚本（勿提交）
 scripts/ci_fetch*.sh
 scripts/ci_tmp/
