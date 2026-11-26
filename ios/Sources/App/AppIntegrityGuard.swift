@@ -50,9 +50,10 @@ final class AppIntegrityGuard {
     private static func isDebuggerAttached() -> Bool {
         var info = kinfo_proc()
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        let mibCount = UInt32(mib.count)   // 先取值，避免在 withUnsafeMutableBufferPointer 内重复访问 mib
         var size = MemoryLayout<kinfo_proc>.stride
         let result = mib.withUnsafeMutableBufferPointer { buf -> Int32 in
-            sysctl(buf.baseAddress, UInt32(mib.count), &info, &size, nil, 0)
+            sysctl(buf.baseAddress, mibCount, &info, &size, nil, 0)
         }
         guard result == 0 else { return false }
         return (info.kp_proc.p_flag & P_TRACED) != 0
