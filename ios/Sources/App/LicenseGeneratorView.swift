@@ -67,11 +67,17 @@ final class LicenseRecordStore: ObservableObject {
 // MARK: - 管理员验证（隐藏入口的第二道锁）
 
 enum LicenseAdmin {
-    private static let unlockedKey = "aurora.license.adminUnlocked"
+    /// 🔴 2026-11-26：解锁状态改为**仅本次进程有效**（内存态），重启 App 必须重新验证。
+    ///    旧版存 UserDefaults（`aurora.license.adminUnlocked`），别人用配置文件修改工具
+    ///    把这个 key 改成 true 就能免口令进生成器签任意授权码 —— 这是「不用代码移除锁」
+    ///    的最低门槛路径，必须堵死。内存态对配置文件改动免疫。
+    private static var sessionUnlocked = false
 
-    static var isUnlocked: Bool { UserDefaults.standard.bool(forKey: unlockedKey) }
+    static var isUnlocked: Bool { sessionUnlocked }
 
-    static func unlock() { UserDefaults.standard.set(true, forKey: unlockedKey) }
+    static func unlock() { sessionUnlocked = true }
+
+    static func lock() { sessionUnlocked = false }
 
     /// 🔴 v2.9.11 安全修复（真实事故，2026-11-01）：
     ///   旧版本把管理口令**硬编码进二进制**（`static let passcode = "…"`），

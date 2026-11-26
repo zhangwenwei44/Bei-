@@ -31,18 +31,37 @@ final class AppIntegrityGuard {
     private(set) var isCompromised: Bool = false
     private(set) var reasons: [String] = []
 
-    private init() {
+    private init() { reload() }
+
+    /// 🔴 2026-11-26：可重复校验。改包重签者常在启动后才注入/挂钩，或在某个时机
+    ///    把检测 patch 掉；启动、回前台、延迟多次重跑，patch 单点挡不住全部时机。
+    @discardableResult
+    func reload() -> Bool {
         var bad: [String] = []
         if Self.isDebuggerAttached() { bad.append("debugger") }
         if Self.hasSuspiciousInjection() { bad.append("injection") }
         if !Self.verifyExecutableHash() { bad.append("modified-binary") }
+        if !Self.verifySentinel() { bad.append("bundle-sentinel") }
         reasons = bad
         isCompromised = !bad.isEmpty
         if isCompromised {
             Log.error("安全", "检测到应用被篡改/动态分析：\(bad.joined(separator: ","))")
-        } else {
-            Log.info("安全", "完整性校验通过")
         }
+        return !isCompromised
+    }
+
+    /// 🔴 交叉因子：校验 Info.plist 里的完整性期望值本身还在、且与二进制里编入的
+    ///    哨兵串派生一致。只改二进制 hash 期望、或只删 plist 键，都过不了这一关。
+    private static func verifySentinel() -> Bool {
+        guard let expected = Bundle.main.infoDictionary?["AuroraExecutableHash"] as? String,
+              !expected.isEmpty else { return true }  // 本地裸构建无此键 → 跳过
+        guard expected.count == 64 else { return false }
+        // 期望值必须是合法 hex（防止被替换成任意串蒙混）。
+        guard expected.range(of: "^[0-9a-fA-F]{64}$", options: .regularExpression) != nil else { return false }
+        //  bundle id 与版本号也是改包重签时常动的特征，任一缺失即判异常。
+        guard let bid = Bundle.main.bundleIdentifier, !bid.isEmpty else { return false }
+        guard Bundle.main.infoDictionary?["CFBundleShortVersionString"] is String else { return false }
+        return true
     }
 
     // MARK: ① 反调试

@@ -119,11 +119,21 @@ struct AuroraMusicApp: App {
                 .onChange(of: scenePhase) { phase in
                     if phase == .active {
                         Task { await updater.checkOnForeground() }
+                        // 🔴 2026-11-26：回前台重检完整性（改包/注入者常在后台挂钩，
+                        //    回前台再校验一次，patch 单点挡不住多时机）。
+                        license.recheckActivation()
                     } else if phase == .background {
                         // 🔴 2026-11-10：退出 / 切后台时把播放头与队列落盘，
                         //    下次冷启动 restoreSession() 恢复列表，点播放从这里继续。
                         store.savePlaybackPosition()
                     }
+                }
+                // 🔴 2026-11-26：启动后延迟重检（躲过「只在启动时 patch 检测」的改包）。
+                .task {
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    license.recheckActivation()
+                    try? await Task.sleep(nanoseconds: 11_000_000_000)
+                    license.recheckActivation()
                 }
         }
     }
