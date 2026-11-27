@@ -272,6 +272,15 @@ struct SearchView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+                            // ✅ v3.0.5：跨音源收藏爱心，移动到原旧爱心位置，移除无效旧爱心
+                            Button {
+                                _ = library.toggleFavorite(song)
+                            } label: {
+                                Image(systemName: isSongFavorited(song) ? "heart.fill" : "heart")
+                                    .foregroundColor(isSongFavorited(song) ? .red : .gray)
+                                    .frame(width: 28, height: 28)
+                            }
+                            .buttonStyle(.plain)
                             SongRow(song: song,
                                     isCurrent: store.current?.id == song.id,
                                     isPlaying: store.isPlaying,
@@ -281,16 +290,6 @@ struct SearchView: View {
                                         } else { play(song) }
                                     })
                                     .equatable()
-                                    .songMenu(song)
-
-                                    Button {
-                                        _ = library.toggleFavorite(song)
-                                    } label: {
-                                        Image(systemName: isSongFavorited(song) ? "heart.fill" : "heart")
-                                            .foregroundColor(isSongFavorited(song) ? .red : .gray)
-                                            .frame(width: 28, height: 28)
-                                    }
-                                    .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
