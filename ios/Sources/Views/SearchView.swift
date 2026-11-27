@@ -48,6 +48,16 @@ struct SearchView: View {
     @State private var selectedIDs: Set<String> = []
     @State private var scope: SearchScope = .comprehensive
 
+
+    // MARK: - 跨音源收藏判断（优先id，兜底 cleanTitle + artist，解决酷狗歌单收藏 / 星海高品搜索ID不互通）
+    private func isSongFavorited(_ song: Song) -> Bool {
+        if library.isFavorite(song) { return true }
+        guard !song.cleanTitle.isEmpty else { return false }
+        return library.favorites.contains { fav in
+            fav.cleanTitle == song.cleanTitle && fav.artist == song.artist
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             searchField
@@ -272,6 +282,15 @@ struct SearchView: View {
                                     })
                                     .equatable()
                                     .songMenu(song)
+
+                                    Button {
+                                        _ = library.toggleFavorite(song)
+                                    } label: {
+                                        Image(systemName: isSongFavorited(song) ? "heart.fill" : "heart")
+                                            .foregroundColor(isSongFavorited(song) ? .red : .gray)
+                                            .frame(width: 28, height: 28)
+                                    }
+                                    .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
