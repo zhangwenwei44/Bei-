@@ -31,12 +31,12 @@ enum SourceResolver {
             return ResolvedAudio(url: url, sourceName: "本地文件", quality: quality, isThirdParty: false)
         }
 
-        // 🔴 2026-11-27 服务端根治：在线播放/下载必须持有服务端签名凭证。
-        //    静态 patch 掉锁屏 `unsealed` 的破解版拿不到有效凭证 -> 这里直接拒绝 ->
-        //    所有在线歌曲无法解析播放地址（破解版是空壳）。本地文件不受影响。
-        //    凭证 90 天内离线可用（本地验签），正常用户无感知；凭证过期需联网续签。
-        guard RemoteGate.isEntitled() else {
-            Log.info("音源解析", "未持有有效服务端凭证，拒绝在线播放（未激活或凭证已过期）")
+        // 🔴 2026-11-27 授权门禁（纯本地）：在线播放/下载必须是已激活状态，
+        //    即存下来的授权码仍属于本机设备码。全程离线，不请求任何授权服务器。
+        //    静态 patch 掉锁屏 `unsealed` 的破解版，只要没有本机合法的授权码，
+        //    这里仍然拒绝 -> 所有在线歌曲无法解析播放地址（本地文件不受影响）。
+        guard LicenseGate.isActive else {
+            Log.info("音源解析", "本机未持有有效授权码，拒绝在线播放")
             return nil
         }
 

@@ -157,23 +157,16 @@ struct LicenseGeneratorView: View {
         deviceInput.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 🔴 服务端签发：没有本地算法，授权码只能由 Worker 用主密钥算出。
+    /// 🔴 2026-11-27 本地签发：授权码 = SHA256(密钥|设备码) 前 16 位，纯离线、瞬间出码。
+    ///    密钥由 CI 注入 KeyMaterial；没注入密钥的包签不出能激活正式包的码。
     private func issueCode() {
-        guard !trimmedDevice.isEmpty, !issuing else { return }
-        issuedCode = ""
-        issuing = true
-        Task {
-            let code = await RemoteGate.issue(device: trimmedDevice, adminToken: LicenseAdmin.token)
-            await MainActor.run {
-                issuing = false
-                if let code = code {
-                    issuedCode = code
-                    toast("授权码已生成（服务端签发）")
-                } else {
-                    toast("签发失败：请检查网络与管理口令")
-                }
-            }
+        guard !trimmedDevice.isEmpty else { return }
+        guard LicenseCode.isConfigured else {
+            toast("本包未注入授权密钥，无法签发")
+            return
         }
+        issuedCode = LicenseCode.code(for: LicenseCode.canonical(trimmedDevice))
+        toast("授权码已生成（本地计算）")
     }
 
     private var filtered: [LicenseRecord] {
@@ -367,7 +360,7 @@ struct LicenseGeneratorView: View {
                 } label: {
                     HStack(spacing: 8) {
                         if issuing { ProgressView().tint(AppStyle.accent) }
-                        Text(issuing ? "生成中…" : "生成授权码（服务端签发）")
+                        Text(issuing ? "生成中…" : "生成授权码（本地计算）")
                             .font(.system(size: 15, weight: .medium))
                     }
                 }

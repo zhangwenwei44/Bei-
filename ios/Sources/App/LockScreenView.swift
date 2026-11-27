@@ -158,13 +158,16 @@ struct LockScreenView: View {
         activating = true
         errorMessage = nil
         Task {
-            let ok = await license.admit(code: code)
+            let outcome = await license.admit(code: code)
             await MainActor.run {
                 activating = false
-                if ok {
+                if outcome.succeeded {
                     errorMessage = nil
                 } else {
-                    errorMessage = "授权码无效或网络不可用，请核对设备码后重试"
+                    // 🔴 2026-11-27：按真实失败原因分档提示（自检拦截 / 码不匹配 / 网络 / 密钥）。
+                    //    之前所有失败统一显示「授权码无效或网络不可用」，用户拿正确的码
+                    //    也只会反复重试，根本不知道是包被重签、还是服务端不认这个码。
+                    errorMessage = outcome.message
                     Haptics.light()
                     withAnimation(.default) { shake = true }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { shake = false }

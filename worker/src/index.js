@@ -69,6 +69,24 @@ function normalizeDevice(input) {
   return String(input || '').trim().toUpperCase();
 }
 
+/**
+ * 🔴 2026-11-27：设备码的所有等价写法。
+ *
+ * 事故：App 展示/上报的是带连字符的 UUID（7A3770CC-C30B-401C-B229-512184E3293A），
+ * 而管理员在生成器里粘贴、或从群里复制时，常常变成不带连字符、带空格/换行、
+ * 大小写不一的形式。旧实现 `normalizeDevice` 只做 trim+大写、连字符原样保留，
+ * 于是「签发时用的设备码」和「激活时上报的设备码」不是同一个字符串，
+ * SHA256 结果自然不同 → 用户输对码也永远 invalid code（「设备码无效」）。
+ *
+ * 现在：签发和激活都按**规范形**（只留 A-Z0-9）算码；同时为兼容已发出的旧码，
+ * 激活时把几种等价写法都算一遍，命中任一即通过。
+ */
+function deviceVariants(input) {
+  const raw = normalizeDevice(input);            // 大写 + trim，连字符原样保留（兼容旧码）
+  const compact = raw.replace(/[^A-Z0-9]/g, ''); // 规范形：去掉连字符/空格/全角符号
+  return [...new Set([compact, raw].filter(Boolean))];
+}
+
 // —— Ed25519 ——
 
 async function importPrivate(env) {
@@ -102,6 +120,18 @@ async function expectedCode(device, env) {
   return (await sha256Hex(raw)).slice(0, 16).toUpperCase();
 }
 
+/**
+ * 设备码规范化后应得的全部候选授权码（规范形 + 原来的带连字符写法）。
+ * 兼容历史：老版本 App / 老式发码机用的是带连字符的 UUID，新码用规范形。
+ */
+async function expectedCodes(device, env) {
+  const list = [];
+  for (const variant of deviceVariants(device)) {
+    list.push(await expectedCode(variant, env));
+  }
+  return list;
+}
+
 function isRevoked(value, env) {
   const list = (env.REVOKED || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
   return list.includes(String(value || '').toUpperCase());
@@ -123,12 +153,21 @@ async function handle(request, env) {
     const token = normalizeCode(body.token);
     const device = normalizeDevice(body.d);
     if (!device) return json({ ok: false, err: 'missing device' }, 400);
+    // 🔴 MASTER_KEY 没注入时，旧实现会拿字符串 "undefined" 去算码 ——
+    //    签出来的码看起来是 16 位 hex，实际跟谁都对不上，排查起来极难。
+    //    这里直接报配置错误。
+    if (!env.MASTER_KEY) {
+      return json({ ok: false, err: 'server misconfigured: MASTER_KEY missing' }, 500);
+    }
     const digest = await sha256Hex(`${ADMIN_SALT}|${token}`);
     if (!env.ADMIN_HASH || digest !== env.ADMIN_HASH.toLowerCase()) {
       return json({ ok: false, err: 'forbidden' }, 403);
     }
-    const code = await expectedCode(device, env);
-    return json({ ok: true, d: device, c: code });
+    // 🔴 一律按规范形（无连字符）签发：管理员怎么粘贴（带不带连字符、大小写）
+    //    都不会签出对不上的码。激活端两种写法都认，老码继续有效。
+    const canonical = deviceVariants(device)[0];
+    const code = await expectedCode(canonical, env);
+    return json({ ok: true, d: device, dc: canonical, c: code });
   }
 
   if (path === '/activate' && request.method === 'POST') {
@@ -136,12 +175,18 @@ async function handle(request, env) {
     const device = normalizeDevice(body.d);
     const code = normalizeCode(body.c);
     if (!device || !code) return json({ ok: false, err: 'missing args' }, 400);
+    if (!env.MASTER_KEY) {
+      return json({ ok: false, err: 'server misconfigured: MASTER_KEY missing' }, 500);
+    }
     if (isRevoked(device, env)) return json({ ok: false, err: 'revoked' }, 403);
-    const expected = await expectedCode(device, env);
-    if (code !== expected) return json({ ok: false, err: 'invalid code' }, 401);
+    // 设备码的几种等价写法都算一遍，命中任一即通过（兼容已发出的旧码）
+    const candidates = await expectedCodes(device, env);
+    if (!candidates.includes(code)) return json({ ok: false, err: 'invalid code' }, 401);
     const now = Math.floor(Date.now() / 1000);
     const nonce = b64url(crypto.getRandomValues(new Uint8Array(12)));
-    const payload = { v: 1, d: device, iat: now, exp: now + CRED_TTL, n: nonce };
+    // 凭证里存规范形设备码：App 端比对也走规范化，带不带连字符都能对上
+    const storedDevice = deviceVariants(device)[0];
+    const payload = { v: 1, d: storedDevice, iat: now, exp: now + CRED_TTL, n: nonce };
     const payloadB64 = b64url(enc.encode(JSON.stringify(payload)));
     const sig = await signPayload(payloadB64, env);
     return json({ ok: true, credential: `${payloadB64}.${sig}` });

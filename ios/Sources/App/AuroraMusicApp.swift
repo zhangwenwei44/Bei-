@@ -86,7 +86,7 @@ struct AuroraMusicApp: App {
                 .preferredColorScheme(ThemeSettings.mode.colorScheme)
                 .onAppear {
                     store.bootstrap()
-                    // 🔴 2026-11-27：服务端根治 —— 启动后把历史旧码换成服务端凭证 + 撤销确认。
+                    // 🔴 2026-11-27：授权改回纯本地 —— 启动后重跑一次本地校验（不发网络请求）。
                     Task { await license.bootstrapAsync() }
                 }
                 // 🔴 v2.5.50：启动后台查一次版本，有新版 → 全屏强制更新浮层（无关闭按钮）
@@ -123,7 +123,7 @@ struct AuroraMusicApp: App {
                 .onChange(of: scenePhase) { phase in
                     if phase == .active {
                         Task { await updater.checkOnForeground() }
-                        // 🔴 2026-11-27：回前台重检完整性 + 服务端凭证撤销确认。
+                        // 🔴 2026-11-27：回前台重检完整性 + 本地授权码（纯离线，不联网）。
                         Task { await license.revalidate() }
                     } else if phase == .background {
                         // 🔴 2026-11-10：退出 / 切后台时把播放头与队列落盘，

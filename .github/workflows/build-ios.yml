@@ -103,32 +103,10 @@ jobs:
             echo "::warning::未配置 ADMIN_PASSCODE_HASH，离线管理员通道不可用"
           fi
 
-      # 🔴 2026-11-27 服务端根治：注入授权服务端地址 + Ed25519 公钥。
-      #    公钥不是秘密（只用于验签），但必须与 Worker 部署时生成的密钥对一致，
-      #    所以走 Secret 注入。缺任一 Secret 时保留源码占位值，构建不中断（凭证功能不可用）。
-      - name: Inject entitlement gate config
-        env:
-          ENTITLEMENT_BASE_URL: ${{ secrets.ENTITLEMENT_BASE_URL }}
-          ISSUER_PUBLIC_KEY: ${{ secrets.ISSUER_PUBLIC_KEY }}
-        run: |
-          if [ -n "$ENTITLEMENT_BASE_URL" ] && [ -n "$ISSUER_PUBLIC_KEY" ]; then
-            BASE="$ENTITLEMENT_BASE_URL" PUB="$ISSUER_PUBLIC_KEY" python3 - <<'PY' > ios/Sources/App/GateConfig.swift
-          import os
-          base = os.environ["BASE"].strip().rstrip("/")
-          pub = os.environ["PUB"].strip()
-          print('import Foundation\n')
-          print('/// CI 注入：授权服务端地址 + Ed25519 公钥（与 Worker 密钥对一致）。')
-          print('enum GateConfig {')
-          print(f'    static let baseURL = "{base}"')
-          print(f'    static let issuerPublicKeyBase64 = "{pub}"')
-          print('    static var isConfigured: Bool { !baseURL.contains("YOUR-SUBDOMAIN") && !issuerPublicKeyBase64.isEmpty }')
-          print('    static var issuerPublicKeyData: Data { Data(base64Encoded: issuerPublicKeyBase64) ?? Data() }')
-          print('}')
-          PY
-            echo "已注入授权服务端配置（base=$ENTITLEMENT_BASE_URL）"
-          else
-            echo "::warning::未配置 ENTITLEMENT_BASE_URL / ISSUER_PUBLIC_KEY，凭证功能不可用（需先部署 Worker 并配置 Secret）"
-          fi
+      # 🔴 2026-11-27 授权改回纯本地计算（用户要求：不要服务器），
+      #    原先这里会注入 ENTITLEMENT_BASE_URL / ISSUER_PUBLIC_KEY 并生成 GateConfig.swift，
+      #    那个服务端凭证方案已整体移除，这一步随之删除。
+      #    现在唯一的授权来源是上面的 LICENSE_SECRET（本地算码密钥）。
 
       # 🔴 内置音源的两种来源（v2.9.22 起）：
       #
@@ -439,17 +417,18 @@ jobs:
             ldid -S"Payload/AuroraMusic.app" || echo "ldid pseudo-sign failed, continuing"
           fi
 
-          # 🔴 2026-11-26 防篡改：把主二进制「__TEXT 代码段」的 SHA256 写进 Info.plist。
-          #    必须只 hash __TEXT 段，不能 hash 整个文件：ldid 伪签名不产生 LC_CODE_SIGNATURE,
-          #    AppSync/巨魔安装又会重写 __LINKEDIT 的签名/元数据 —— 全文件 hash 必然失配，
-          #    导致合法用户输对授权码也被 poll() 拒绝（重启后任何码都提示无效）。
-          #    __TEXT 是纯代码+常量（含全部加固逻辑与符号），重签绝不改它，改它必改 hash。
+          # 🔴 2026-11-27 防篡改（修订版）：hash 区间改成「__text 段数据起点 → __TEXT 段末尾」。
+          #    旧口径是 [文件开头 … __TEXT 末尾]，而 mach header + load commands 正好在文件开头、
+          #    也属于 __TEXT(fileoff=0)：任何一次重签名（ldid / TrollStore / AppSync / 自签源）
+          #    都会改写 load commands → hash 必然失配 → 重签分发的包**所有用户都激活不了**
+          #    （现象就是「授权码无效」）。新口径不含 header，对重签免疫，对代码篡改仍敏感。
+          #    App 端优先读 AuroraCodeRegionHash；旧键 AuroraExecutableHash 一并写入兼容老包。
           BIN="Payload/AuroraMusic.app/AuroraMusic"
           PLIST="Payload/AuroraMusic.app/Info.plist"
-          BIN_HASH=$(python3 - "$BIN" <<'PY'
+          HASHES=$(python3 - "$BIN" <<'PY'
           import sys, struct, hashlib
           data = open(sys.argv[1], 'rb').read()
-          cut = len(data)
+          start, end = 0, len(data)
           magic = struct.unpack_from('<I', data, 0)[0]
           if magic in (0xfeedface, 0xfeedfacf):
               is64 = magic == 0xfeedfacf
@@ -464,19 +443,39 @@ jobs:
                         if is64:
                             fo = struct.unpack_from('<Q', data, off+40)[0]
                             fs = struct.unpack_from('<Q', data, off+48)[0]
+                            nsects = struct.unpack_from('<I', data, off+64)[0]
+                            sec_base, sec_stride, off_field = off + 72, 80, 48
                         else:
-                            fo = struct.unpack_from('<I', data, off+24)[0]
-                            fs = struct.unpack_from('<I', data, off+28)[0]
-                        cut = fo + fs
+                            fo = struct.unpack_from('<I', data, off+32)[0]
+                            fs = struct.unpack_from('<I', data, off+36)[0]
+                            nsects = struct.unpack_from('<I', data, off+48)[0]
+                            sec_base, sec_stride, off_field = off + 56, 68, 40
+                        end = fo + fs
+                        start = fo
+                        for i in range(nsects):
+                            s = sec_base + i * sec_stride
+                            if s + sec_stride > len(data): break
+                            if data[s:s+16].split(b'\0',1)[0] == b'__text':
+                                start = struct.unpack_from('<I', data, s + off_field)[0]
+                                break
                         break
                   if size == 0: break
                   off += size
-          print(hashlib.sha256(data[:cut]).hexdigest())
+          print(hashlib.sha256(data[:end]).hexdigest(), hashlib.sha256(data[start:end]).hexdigest())
           PY
           )
-          /usr/libexec/PlistBuddy -c "Set :AuroraExecutableHash $BIN_HASH" "$PLIST" \
-            || /usr/libexec/PlistBuddy -c "Add :AuroraExecutableHash string $BIN_HASH" "$PLIST"
-          echo "AuroraExecutableHash=$BIN_HASH"
+          LEGACY_HASH=$(printf '%s' "$HASHES" | awk '{print $1}')
+          REGION_HASH=$(printf '%s' "$HASHES" | awk '{print $2}')
+          if [ -z "$REGION_HASH" ]; then
+            echo "::error::代码区 hash 计算失败（Mach-O 解析异常）"
+            exit 1
+          fi
+          /usr/libexec/PlistBuddy -c "Set :AuroraCodeRegionHash $REGION_HASH" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :AuroraCodeRegionHash string $REGION_HASH" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :AuroraExecutableHash $LEGACY_HASH" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :AuroraExecutableHash string $LEGACY_HASH" "$PLIST"
+          echo "AuroraCodeRegionHash=$REGION_HASH"
+          echo "AuroraExecutableHash=$LEGACY_HASH"
 
           zip -qry "AuroraMusic-$(git describe --tags --always 2>/dev/null || echo dev).ipa" Payload
           rm -rf Payload
