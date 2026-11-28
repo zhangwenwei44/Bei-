@@ -177,6 +177,14 @@ enum AudioSessionController {
                                                queue: .main) { _ in
             apply()
         }
+        // 🔴 v3.0.11：音频服务被系统重置（来电、系统音频进程重启）后会话对象
+        // 虽然还在、但已失活，必须重新配置，否则后续所有播放都静默无声。
+        NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
+                                               object: nil,
+                                               queue: .main) { _ in
+            Log.warn("播放", "音频服务被系统重置，重新配置会话")
+            apply()
+        }
     }
 
     /// 统一的音频会话配置：只走 .playback，允许蓝牙 A2DP 与 AirPlay。

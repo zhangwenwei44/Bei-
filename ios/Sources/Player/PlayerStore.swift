@@ -1548,8 +1548,27 @@ final class PlayerStore: ObservableObject {
                                             queue: .main) { [weak self] note in
             guard let self,
                   let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                  let reason = AVAudioSession.RouteChangeReason(rawValue: raw),
-                  reason == .oldDeviceUnavailable, self.isPlaying else { return }
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+            // 🔴 v3.0.11：以前只处理「旧设备移除」，蓝牙刚连上时走的是 .newDeviceAvailable，
+            // 系统会把输出留在扬声器 —— 观感就是「连了耳机还是外放/没声」。
+            // 这里先重压 A2DP 配置，再看播放头有没有被系统重置成 paused，续上。
+            if reason == .newDeviceAvailable {
+                self.routeChangeDebounceTimer?.invalidate()
+                self.routeChangeDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
+                    guard let self else { return }
+                    self.configureAudioSession()
+                    let route = AVAudioSession.sharedInstance().currentRoute.outputs
+                        .map { "\($0.portType.rawValue)" }
+                        .joined(separator: ",")
+                    Log.info("播放", "新音频设备接入，当前输出=[\(route)]")
+                    if self.isPlaying, self.player.timeControlStatus != .playing {
+                        self.player.play()
+                        self.player.rate = self.playbackRate
+                    }
+                }
+                return
+            }
+            guard reason == .oldDeviceUnavailable, self.isPlaying else { return }
             // v3.0.7 修复：蓝牙/小爱音箱路由抖动，延迟1.2s复检路由，恢复则继续播放，不再立刻pause
             self.routeChangeDebounceTimer?.invalidate()
             self.routeChangeDebounceTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
