@@ -139,28 +139,25 @@ struct BluetoothBadgeIcon: View {
     }
 }
 
-/// 🔴 2026-11-14 第十一轮：卡片左下角蓝牙图标的**呼吸效果**。
-///    光晕 + 轻微缩放循环，只有图标本体在动，旁边的设备名保持稳定不跟着跳。
-///    用固定 RGB 默认色（不引用 dynamic UIColor），避免 toolbar colorScheme 切换时变色。
+/// 🔴 2026-11-28：卡片左下角蓝牙图标。
+///    早期版本用 SwiftUI `@State` + `repeatForever` 做呼吸，和之前「绿点左右飘」
+///    同一个根因：持续运行的 SwiftUI 动画事务会在父级轮询刷新时把布局插值带进来，
+///    图标被推得左右/上下飘动。这里彻底去掉所有 SwiftUI 动画与 @State，只保留
+///    一个固定 frame 的静态光晕 + 静态蓝牙符号，位置绝对锁死，不再飘动。
 struct BreathingBluetoothIcon: View {
     var size: CGFloat = 15
     var color: Color = Color(red: 0.239, green: 0.239, blue: 0.267)
-    @State private var breathing = false
 
     var body: some View {
         ZStack {
             Circle()
-                .fill(color.opacity(breathing ? 0.26 : 0.04))
-                .frame(width: size * 1.9, height: size * 1.9)
+                .fill(color.opacity(0.10))
+                .frame(width: size * 1.7, height: size * 1.7)
                 .blur(radius: 2.0)
             BluetoothBadgeIcon(size: size, color: color)
         }
-        // 🔴 只动 opacity + 固定占位，卡片底栏三项才真正齐平（顶栏绿点已改用 CALayer）。
+        // 固定占位尺寸，卡片底栏三项真正齐平；不参与任何动画布局。
         .frame(width: size, height: size)
-        .opacity(breathing ? 1.0 : 0.72)
-        .animation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true),
-                   value: breathing)
-        .onAppear { breathing = true }
         .accessibilityHidden(true)
     }
 }

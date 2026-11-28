@@ -747,7 +747,7 @@ struct RankingsView: View {
             CoverImage(url: playlist.coverURL,
                        fallbackKeys: [playlist.id],
                        seed: playlist.name,
-                       size: 50, corner: 8)
+                       size: 50, corner: 5)
             VStack(alignment: .leading, spacing: 3) {
                 Text(playlist.name)
                     .font(.system(size: 15, weight: .medium))

@@ -2064,7 +2064,7 @@ private struct PlaylistFirstCover: View {
     var body: some View {
         CoverImage(url: resolvedURL,
                    fallbackKeys: effectiveFallbackKeys,
-                   seed: playlist.name, size: 54, corner: 8)
+                   seed: playlist.name, size: 54, corner: 5)
             .task(id: taskID) {
                 // 🔴 2026-11-26(三)：「默认收藏」以本地收藏表为权威首曲 —— 和详情页
                 //    displaySongs 同一套补齐逻辑（新收藏置顶 + 排除取消项），所以用户在

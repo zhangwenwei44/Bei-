@@ -459,6 +459,25 @@ struct ProfileView: View {
                     }
                     .tint(AppStyle.accent)
                 }
+
+                // 🔴 v3.0.14：缓存管理 —— 分类查看下载/图片/播放/其他缓存大小并逐项清理。
+                NavigationLink {
+                    CacheSettingsView()
+                } label: {
+                    HStack {
+                        Label {
+                            Text("缓存管理")
+                        } icon: {
+                            Image(systemName: "internaldrive")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(AppStyle.secondaryText)
+                        }
+                        Spacer()
+                        LucideIcon(icon: .chevronRight, size: 12, color: AppStyle.tertiaryText)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(AppStyle.tertiaryText)
+                    }
+                }
             } header: {
                 headerText("播放")
             }

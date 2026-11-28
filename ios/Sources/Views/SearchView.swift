@@ -335,7 +335,7 @@ struct SearchView: View {
                                 HStack(spacing: 14) {
                                     CoverImage(url: playlist.coverURL,
                                                fallbackKeys: [playlist.id],
-                                               seed: playlist.name, size: 56, corner: 10)
+                                               seed: playlist.name, size: 56, corner: 5)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(playlist.name)
                                             .font(.system(size: 15, weight: .medium))
@@ -378,7 +378,7 @@ struct SearchView: View {
                                 HStack(spacing: 14) {
                                     CoverImage(url: album.coverURL,
                                                fallbackKeys: album.albumID.isEmpty ? [] : ["al:\(album.albumID)"],
-                                               seed: album.name, size: 56, corner: 10)
+                                               seed: album.name, size: 56, corner: 5)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(album.name)
                                             .font(.system(size: 15, weight: .medium))

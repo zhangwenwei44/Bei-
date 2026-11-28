@@ -239,6 +239,9 @@ final class PlayerStore: ObservableObject {
     /// 但这次失败离上一次不到 3 秒，被「忽略本次」吞掉 → 既不重试也不跳下一首 → 永久卡死。
     /// 改成「同一个 AVPlayerItem 只处理一次」：真正重试后的新 item 失败不会被吞，会走到 skip。
     private var lastHandledFailedItem: AVPlayerItem?
+    /// 🔴 v3.0.14：对当前这首歌是否已经做过「https 证书失败 → 回退 http」重试，
+    ///    防止回退后再次失败陷入 https/http 来回切换的死循环。
+    private var httpsFallbackSongID: String?
     /// prepare() 开始时间戳 —— 后台超时兜底用
     private var lastPrepareStart: TimeInterval = 0
     private var preparingTask: Task<Void, Never>?
@@ -791,6 +794,12 @@ final class PlayerStore: ObservableObject {
             }
         }
         preparingTask = task
+    }
+
+    /// https → http 回退（证书/TLS 校验失败时使用）。
+    private static func toHTTP(_ url: URL) -> URL? {
+        guard url.scheme?.lowercased() == "https" else { return nil }
+        return URL(string: url.absoluteString.replacingOccurrences(of: "https://", with: "http://"))
     }
 
     /// http → https 升级。先用 Range GET 探测 https 是否可用（HEAD 有一部分 CDN 不支持），
@@ -1520,16 +1529,21 @@ final class PlayerStore: ObservableObject {
     // v3.0.7 新增：配置音频会话，支持蓝牙A2DP输出（小爱音箱/蓝牙耳机）
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
+        // 🔴 v3.0.14：分步容错。iOS 27 上 setCategory 偶发抛 OSStatus -50（参数错误），
+        //    旧版把 setCategory / setActive 包在同一个 do-catch 里，分类一旦设置失败，
+        //    后面的 setActive 也被跳过，会话停在未激活 → 蓝牙无声。这里拆开：
+        //    分类失败不再阻断激活，并把当前类别/输出打出来便于定位。
         do {
-            // 🔴 v3.0.12：OSStatus -50 根因 —— .allowBluetoothA2DP / .allowAirPlay
-            // 是 .playAndRecord 专属选项，配在 .playback 上直接抛参数错误，
-            // setCategory 一直失败 → 会话停在 .soloAmbient → 蓝牙无声。
-            // .playback 默认就支持蓝牙 A2DP 与 AirPlay 路由，options 必须为空。
             try session.setCategory(.playback, mode: .default, options: [])
-            try session.setActive(true, options: [])
-            Log.info("播放", "AVAudioSession 配置完成，启用蓝牙A2DP输出")
         } catch {
-            Log.error("播放", "AVAudioSession 配置失败: \(error.localizedDescription)")
+            Log.error("播放", "setCategory 失败：\(error.localizedDescription)，当前类别=\(session.category.rawValue)")
+        }
+        do {
+            try session.setActive(true, options: [])
+            let route = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+            Log.info("播放", "AVAudioSession 配置完成，输出=[\(route)]")
+        } catch {
+            Log.error("播放", "setActive 失败：\(error.localizedDescription)")
         }
     }
 
@@ -1696,6 +1710,26 @@ final class PlayerStore: ObservableObject {
         }
         lastHandledFailedItem = failedItem
 
+        // 🔴 v3.0.14：https 证书 / TLS 校验失败时，先回退 http 重试一次。
+        //    日志里酷狗部分 CDN 节点 https 证书无效（"此服务器的证书无效"），
+        //    旧版直接拉黑换源；其实同节点的 http 地址往往能拉通。每首歌只回退一次，
+        //    不拉黑 host、不计换源次数，避免 https/http 来回切换死循环。
+        if let asset0 = failedItem.asset as? AVURLAsset,
+           asset0.url.scheme?.lowercased() == "https",
+           httpsFallbackSongID != songID {
+            let errText = (failedItem.error?.localizedDescription ?? "").lowercased()
+            let certHit = errText.contains("证书") || errText.contains("certificate")
+                || errText.contains("tls") || errText.contains("secure")
+                || errText.contains("信任") || errText.contains("trust")
+            if certHit, let http = Self.toHTTP(asset0.url) {
+                httpsFallbackSongID = songID
+                resolvedURLCache.removeValue(forKey: songID)
+                Log.warn("播放", "https 证书不可用，回退 http 重试：\(http.host ?? "")")
+                attach(url: http, thirdParty: itemThirdParty, autoplay: true)
+                return
+            }
+        }
+
         guard itemThirdParty,
               let asset = failedItem.asset as? AVURLAsset,
               let host = asset.url.host?.lowercased() else {
@@ -1756,8 +1790,11 @@ final class PlayerStore: ObservableObject {
         }
         // 随机播放用 automatic=true（不污染 shuffleHistory，回退时能回到原位）
         let automatic = (mode != .single)
+        // 🔴 v3.0.14：退避从 0.4s 加大到 1.2s。音源熔断/大面积不可用时，旧版每 0.4s
+        //    秒跳一首，队列在十几秒内被翻完，体感就是「一首歌接一首歌地跳、没声音」。
+        //    拉长间隔给后续音源留出恢复窗口，也避免失败事件雪崩式触发。
         Log.warn("播放", "自动跳过当前歌曲（\(reason)）")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             guard let self else { return }
             self.step(1, automatic: automatic)
         }

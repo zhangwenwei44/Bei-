@@ -448,6 +448,35 @@ final class DownloadManager: NSObject, ObservableObject {
         }
     }
 
+    /// 🔴 v3.0.14：把已落盘的歌词 / 封面复制成与音频同名的伴随文件，放在音频同一目录。
+    /// · 歌词：`<歌名-歌手>.lrc`（通用播放器按同名识别歌词）
+    /// · 封面：`<歌名-歌手>.jpg`（png 侧车转 jpeg 写出，避免后缀与格式不符）
+    /// 全部尽力而为，失败静默跳过，不影响音频本身。
+    private func writeCompanionFiles(song: Song, audioURL: URL) async {
+        let fm = FileManager.default
+        let meta = DownloadManager.metadataDirectory()
+        let base = DownloadManager.sanitize(song.id)
+        let stem = audioURL.deletingPathExtension().lastPathComponent
+
+        // ① 歌词同名 .lrc
+        let lrcSrc = meta.appendingPathComponent("\(base).lrc")
+        if fm.fileExists(atPath: lrcSrc.path) {
+            let lrcDst = audioURL.deletingPathExtension().appendingPathExtension("lrc")
+            try? fm.removeItem(at: lrcDst)
+            try? fm.copyItem(at: lrcSrc, to: lrcDst)
+        }
+
+        // ② 封面同名 .jpg（png → jpeg）
+        let artSrc = meta.appendingPathComponent("\(base).art.png")
+        if fm.fileExists(atPath: artSrc.path),
+           let data = try? Data(contentsOf: artSrc),
+           let image = UIImage(data: data),
+           let jpg = image.jpegData(compressionQuality: 0.9) {
+            let artDst = audioURL.deletingPathExtension().appendingPathExtension("jpg")
+            try? jpg.write(to: artDst, options: .atomic)
+        }
+    }
+
     /// 🔴 2026-11-16：恢复后回填侧车。备份可能来自旧版本（metadata 里没有
     /// 封面/歌词），或用户当初下载的是榜单歌（无 artworkURL → 没存封面侧车）。
     /// 这里只补缺失的，不覆盖已有文件；纯 IO + 网络，成功后由调用方 bootstrap
@@ -701,6 +730,9 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         // 🔴 v2.9.3：音频落盘后顺手把封面/歌词/写真存好，断网也能看。
         await saveSidecars(for: song)
+        // 🔴 v3.0.14：在音频同目录再放一份同名 .lrc 歌词 + .jpg 封面（文件 App 可见，
+        //    通用播放器也能识别同名歌词/封面）。metadata 侧车继续保留供 App 离线用。
+        await writeCompanionFiles(song: song, audioURL: destination)
         return destination
     }
 
@@ -708,7 +740,12 @@ final class DownloadManager: NSObject, ObservableObject {
     func delete(_ song: Song) {
         cancelTask(for: song.id)
         if let name = fileName(for: song.id) {
-            try? FileManager.default.removeItem(at: DownloadManager.directory().appendingPathComponent(name))
+            let audioURL = DownloadManager.directory().appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: audioURL)
+            // 🔴 v3.0.14：一并删掉同名伴随的 .lrc / .jpg 歌词封面文件，避免残留。
+            let stem = audioURL.deletingPathExtension()
+            try? FileManager.default.removeItem(at: stem.appendingPathExtension("lrc"))
+            try? FileManager.default.removeItem(at: stem.appendingPathExtension("jpg"))
             try? FileManager.default.removeItem(at: DownloadManager.metadataDirectory()
                 .appendingPathComponent(DownloadManager.indexName(for: song.id)))
         }

@@ -46,7 +46,7 @@ struct KugouPlaylistPicker: View {
                                     HStack(spacing: 12) {
                                         CoverImage(url: playlist.coverURL.flatMap { URL(string: $0) },
                                                    fallbackKeys: ["kg-list:\(playlist.id)"],
-                                                   seed: playlist.name, size: 46, corner: 8)
+                                                   seed: playlist.name, size: 46, corner: 5)
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(playlist.name)
                                                 .font(.system(size: 15, weight: .medium))

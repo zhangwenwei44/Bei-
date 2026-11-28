@@ -972,7 +972,7 @@ struct DiscoverView: View {
                            fallbackKeys: song.coverFallbackKeys,
                            seed: "\(song.artist)-\(song.title)",
                            size: size,
-                           corner: 10)
+                           corner: 5)
                 Text(song.title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(AppStyle.primaryText)
@@ -1033,7 +1033,7 @@ struct DiscoverView: View {
                            fallbackKeys: [playlist.id],
                            seed: playlist.name,
                            size: 108,
-                           corner: 10)
+                           corner: 5)
                 Text(playlist.name)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(AppStyle.primaryText)
@@ -1084,7 +1084,7 @@ struct DiscoverView: View {
             VStack(alignment: .leading, spacing: 8) {
                 CoverImage(url: album.coverURL,
                            fallbackKeys: album.albumID.isEmpty ? [] : ["al:\(album.albumID)"],
-                           seed: album.name, size: 116, corner: 10)
+                           seed: album.name, size: 116, corner: 5)
                     .frame(width: 116, height: 116)
                 Text(album.name)
                     .font(.system(size: 13, weight: .medium))
@@ -1234,7 +1234,7 @@ struct DiscoverView: View {
                 CoverImage(url: first?.artworkURL ?? playlist.coverURL,
                            fallbackKeys: first?.coverFallbackKeys ?? [],
                            seed: first.map { "\($0.artist)-\($0.title)" } ?? displayName,
-                           size: 108, corner: 10)
+                           size: 108, corner: 5)
                 Text(displayName)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(AppStyle.primaryText)
@@ -1585,7 +1585,7 @@ struct DiscoverView: View {
                     CoverImage(url: coverURL,
                                fallbackKeys: [playlist.id],
                                seed: playlist.name,
-                               size: 92, corner: 8)
+                               size: 92, corner: 5)
                     // 左下播放量角标
                     Text(Self.playCountText(playlist.playCount))
                         .font(.system(size: 9, weight: .semibold))
@@ -2743,7 +2743,7 @@ private struct RankRow: View {
                        fallbackKeys: [playlist.id],
                        seed: playlist.name,
                        size: 48,
-                       corner: 8)
+                       corner: 5)
             VStack(alignment: .leading, spacing: 3) {
                 Text(playlist.name)
                     .font(.system(size: 14, weight: .medium))
