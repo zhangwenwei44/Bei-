@@ -1518,12 +1518,11 @@ final class PlayerStore: ObservableObject {
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
-            // 🔴 v3.0.10：只保留 A2DP / AirPlay，不再混音。
-            // .mixWithOthers 会让别的 App 继续占着蓝牙输出，本 App 就变成「在播但没声音」；
-            // 独占后 setActive 才能把蓝牙路由抢回来。
-            try session.setCategory(.playback,
-                                    mode: .default,
-                                    options: [.allowBluetoothA2DP, .allowAirPlay])
+            // 🔴 v3.0.12：OSStatus -50 根因 —— .allowBluetoothA2DP / .allowAirPlay
+            // 是 .playAndRecord 专属选项，配在 .playback 上直接抛参数错误，
+            // setCategory 一直失败 → 会话停在 .soloAmbient → 蓝牙无声。
+            // .playback 默认就支持蓝牙 A2DP 与 AirPlay 路由，options 必须为空。
+            try session.setCategory(.playback, mode: .default, options: [])
             try session.setActive(true, options: [])
             Log.info("播放", "AVAudioSession 配置完成，启用蓝牙A2DP输出")
         } catch {

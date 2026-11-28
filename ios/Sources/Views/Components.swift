@@ -564,8 +564,12 @@ struct NavigationBarItemAppearance: UIViewControllerRepresentable {
             MainThreadTrace.set("刷导航栏外观")
             guard let nav = resolveNavigationController() else { return }
             guard let host = resolveItemViewController(in: nav) else { return }
-            // 只认**当前正在显示的那一项**：绝不去动兄弟页面的 navigationItem
-            guard nav.topViewController === host else { return }
+            // 🔴 v3.0.12：去掉「必须是栈顶才刷」的门槛 —— 那是页面切换闪一下的根因。
+            // resolveItemViewController 是按父子链身份找的**本页自己的** item，
+            // 绝不会写到兄弟页面（run 536/537 防的是「兜底到 topViewController」，这里没有兜底）。
+            // per-item appearance 只作用于本页：转场第一帧前就刷好，UIKit 会在
+            // push/pop 滑动期间对两页外观做平滑交叉过渡；以前等转场结束才补刷，
+            // 顶栏颜色在动画结束瞬间从淡蓝跳变成白色/透明，就是用户看到的「闪一下」。
 
             // 「变了才刷」：样式没变就直接跳过，避免 UIKit 重排 → SwiftUI 重渲染
             // → 再进 updateUIViewController 的无限循环（见 appliedToken 的说明）。
@@ -603,9 +607,13 @@ struct NavigationBarItemAppearance: UIViewControllerRepresentable {
             // ① per-item：这才是"只改这一页"的正解。
             //    navigationItem 的 appearance 优先级高于导航栏本身、也高于全局代理，
             //    所以同一导航栈里的兄弟页面（设置页）照旧是淡蓝。
-            host.navigationItem.standardAppearance = appearance
-            host.navigationItem.scrollEdgeAppearance = appearance
-            host.navigationItem.compactAppearance = appearance
+            // 🔴 v3.0.12：无动画写入。转场中/转场后补刷时，外观赋值默认带隐式动画，
+            //    会再叠一层闪烁；performWithoutAnimation 保证颜色一次到位。
+            UIView.performWithoutAnimation {
+                host.navigationItem.standardAppearance = appearance
+                host.navigationItem.scrollEdgeAppearance = appearance
+                host.navigationItem.compactAppearance = appearance
+            }
 
             // ② 兜底：只有当这个导航栈**就这一页**时（独立弹窗自带栈的情况，
             //    比如「当前播放」队列 sheet），整条栈都属于这一页，
@@ -619,8 +627,11 @@ struct NavigationBarItemAppearance: UIViewControllerRepresentable {
                 nav.navigationBar.compactAppearance = appearance
             }
 
-            // 让 UIKit 立刻按新外观重排一次导航栏
-            nav.navigationBar.setNeedsLayout()
+            // 让 UIKit 立刻按新外观重排一次导航栏（同样不走隐式动画）
+            UIView.performWithoutAnimation {
+                nav.navigationBar.setNeedsLayout()
+                nav.navigationBar.layoutIfNeeded()
+            }
             MainThreadTrace.set("导航栏外观已刷")
         }
     }

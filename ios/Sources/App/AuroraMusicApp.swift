@@ -197,7 +197,9 @@ enum AudioSessionController {
     static func apply() {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .default, options: [.allowBluetoothA2DP, .allowAirPlay])
+            // 🔴 v3.0.12：-50 根因同上，.playback 不允许携带 A2DP/AirPlay 选项（那是
+            // .playAndRecord 专属），空 options 即默认支持蓝牙 A2DP / AirPlay。
+            try session.setCategory(.playback, mode: .default, options: [])
             try session.setActive(true, options: [])
             let route = session.currentRoute.outputs
                 .map { "\($0.portType.rawValue)/\($0.portName)" }
