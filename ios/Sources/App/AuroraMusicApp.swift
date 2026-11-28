@@ -169,14 +169,34 @@ private struct LaunchSplashView: View {
 
 enum AudioSessionController {
     static func activate() {
+        apply()
+        // 蓝牙插拔、A2DP/HFP 切换后系统可能把输出留在扬声器或通话窄带通道，
+        // 路由一变就重压一次配置，保证听歌始终走 A2DP。
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                               object: nil,
+                                               queue: .main) { _ in
+            apply()
+        }
+    }
+
+    /// 统一的音频会话配置：只走 .playback，允许蓝牙 A2DP 与 AirPlay。
+    /// 🔴 v3.0.10：去掉 .mixWithOthers / .duckOthers / .defaultToSpeaker
+    /// - .mixWithOthers：允许别的 App 继续占着输出设备，蓝牙耳机被占住时
+    ///   本 App 就是「在播但要不到播放头 / 没声音」；独占才能把路由抢回来。
+    /// - .defaultToSpeaker：这是 .playAndRecord 专属选项，配在 .playback 上
+    ///   部分机型会直接抛 561017449 错误；setCategory 一失败，类别就停在默认
+    ///   .soloAmbient，A2DP 根本不会被选中 —— 这正是插了蓝牙却没声音的元凶。
+    static func apply() {
         let session = AVAudioSession.sharedInstance()
-        // 🔴 .duckOthers —— 播放时压低其他 App 的声音（视频/游戏/语音等），
-        // .mixWithOthers —— 允许和其他 App 同时播放（比如后台刷抖音时继续放歌），
-        // .defaultToSpeaker —— 没有外接音频时走扬声器，iOS 14+ 必须显式设置
-        try? session.setCategory(.playback,
-                                 mode: .default,
-                                 options: [.duckOthers, .mixWithOthers, .defaultToSpeaker])
-        try? session.setActive(true, options: [])
-        // 监听路由变化：AirPods 断连/插耳机时自动暂停（PlayerStore 里已经有 routeChange handler）
+        do {
+            try session.setCategory(.playback, mode: .default, options: [.allowBluetoothA2DP, .allowAirPlay])
+            try session.setActive(true, options: [])
+            let route = session.currentRoute.outputs
+                .map { "\($0.portType.rawValue)/\($0.portName)" }
+                .joined(separator: ",")
+            Log.info("播放", "音频会话就绪 active=\(session.isActive) outputs=[\(route)]")
+        } catch {
+            Log.error("播放", "音频会话配置失败：\(error.localizedDescription)")
+        }
     }
 }

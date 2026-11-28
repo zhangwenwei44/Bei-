@@ -1070,6 +1070,16 @@ final class PlayerStore: ObservableObject {
         // 但不会再出现"暂停留下的旧 buffering 一直挂着"的情况。
         isBuffering = false
         updateNowPlaying()
+        // 🔴 v3.0.10：蓝牙兜底。session 抢路由是异步的，偶发 player.play() 后
+        // timeControlStatus 仍停在 paused（听感就是「连了耳机却没声音」）。
+        // 1.2s 后复查一次，没真正播起来就重配会话再起播。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self, self.isPlaying, self.player.timeControlStatus != .playing else { return }
+            Log.warn("播放", "播放未真正启动（timeControlStatus=\(self.player.timeControlStatus.rawValue)），重新激活音频会话后重试")
+            self.configureAudioSession()
+            self.player.play()
+            self.player.rate = self.playbackRate
+        }
     }
 
     func pause() {
@@ -1508,9 +1518,12 @@ final class PlayerStore: ObservableObject {
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
+            // 🔴 v3.0.10：只保留 A2DP / AirPlay，不再混音。
+            // .mixWithOthers 会让别的 App 继续占着蓝牙输出，本 App 就变成「在播但没声音」；
+            // 独占后 setActive 才能把蓝牙路由抢回来。
             try session.setCategory(.playback,
                                     mode: .default,
-                                    options: [.allowBluetooth, .allowBluetoothA2DP])
+                                    options: [.allowBluetoothA2DP, .allowAirPlay])
             try session.setActive(true, options: [])
             Log.info("播放", "AVAudioSession 配置完成，启用蓝牙A2DP输出")
         } catch {
