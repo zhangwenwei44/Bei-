@@ -161,13 +161,13 @@ private struct KugouProfileCard: View {
                     CoverImage(url: kugouAuth.avatarURL,
                                fallbackKeys: ["kg-avatar"],
                                seed: kugouAuth.nickname.isEmpty ? kugouAuth.userId : kugouAuth.nickname,
-                               size: 54, corner: 12)
+                               size: 54, corner: 5)
                 } else {
                     Image("KugouLogo")
                         .resizable()
                         .scaledToFill()
                         .frame(width: 54, height: 54)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                         .background(Color.white.opacity(0.001)) // 透明底，避免 clip 露出背景
                 }
                 VStack(alignment: .leading, spacing: 4) {
@@ -238,10 +238,10 @@ private struct KugouProfileCard: View {
                                    startPoint: .leading, endPoint: .trailing)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .stroke(onImage ? Color.white.opacity(0.30) : AppStyle.accent.opacity(0.15), lineWidth: 1)
         )
         // 🔴 蓝牙单独放左下：左边缘 x=14 与上方设备ID / 已激活左对齐，

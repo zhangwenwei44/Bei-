@@ -417,7 +417,7 @@ struct MiniPlayer: View {
                                fallbackKeys: mini.song?.coverFallbackKeys ?? [],
                                seed: "\(mini.song?.artist ?? "")-\(mini.song?.title ?? "")",
                                size: 40,
-                               corner: 8)
+                               corner: 5)
 
                     VStack(alignment: .leading, spacing: 2) {
                         // 第一行：歌曲名跑马灯；第二行：歌手名 + 紧跟其后的标签。
@@ -486,7 +486,7 @@ struct MiniPlayer: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         // 🔴 进度条独立成子视图：播放时只重绘这 2pt 小条，
         // 不重建整个 MiniPlayer（material 背景 / CoverImage / 按钮都不动）→ 降低主线程负载
         .overlay(alignment: .bottom) {
@@ -499,15 +499,15 @@ struct MiniPlayer: View {
         // 左右两端直接伸出圆角矩形（图2 的根因）。
         // 现在顺序是 overlay(进度条) → clipShape → overlay(描边)：
         // 进度条先画进视图层级，再被圆角整体裁住，描边最后画在裁剪结果之上。
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .stroke(AppStyle.stroke, lineWidth: 1)
         )
         // 浮在 TabBar 之上，给一点投影把层次拉开
         .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
         // 🔴 hitTest 区域严格限制在圆角矩形内，超出的地方（比如 TabBar）不拦截
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .onTapGesture { expand() }
         .gesture(
             DragGesture(minimumDistance: 8)

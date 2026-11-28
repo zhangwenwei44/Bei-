@@ -94,9 +94,9 @@ struct QualitySettingsView: View {
                     }
                 }
             }
-            .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(cardBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .stroke(divider, lineWidth: 0.5)
             )
             .padding(.horizontal, 16)
@@ -112,7 +112,7 @@ struct QualitySettingsView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(accent.opacity(0.12))
                     Image(systemName: q.icon)
                         .font(.system(size: 18, weight: .semibold))
@@ -156,10 +156,10 @@ struct QualitySettingsView: View {
             .padding(.vertical, 14)
         }
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(cardBg)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .stroke(accent, lineWidth: 1.5)
                 )
         )
@@ -172,7 +172,7 @@ struct QualitySettingsView: View {
         let downgraded = sourceStore.cellularFallback && network.isCellular && quality != .standard
         return HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(selected ? accent.opacity(0.12) : AppStyle.surfaceHigh)
                 Image(systemName: quality.icon)
                     .font(.system(size: 15, weight: .medium))
@@ -206,8 +206,8 @@ struct QualitySettingsView: View {
             }
         }
         .padding(.horizontal, 13)
-        .padding(.vertical, 11)
-        .background(selected ? accent.opacity(0.05) : Color.clear)
+        .padding(.vertical, 13)
+        .background(selected ? accent.opacity(0.06) : Color.clear)
         .contentShape(Rectangle())
     }
 }

@@ -316,12 +316,7 @@ struct ProfileView: View {
                 } label: {
                     HStack {
                         Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("导入本地歌曲")
-                                Text("从「文件」App 挑选音频，导入后在「我的音乐 → 下载歌曲」播放")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(AppStyle.tertiaryText)
-                            }
+                            Text("导入本地歌曲")
                         } icon: {
                             LucideIcon(icon: .filePlus, size: 18, color: AppStyle.secondaryText)
                         }
@@ -332,10 +327,6 @@ struct ProfileView: View {
                 }
             } header: {
                 headerText("本地歌曲")
-            } footer: {
-                Text("也可以直接在「文件」App → Aurora Music → Aurora Downloads 里放入音频；已下载的歌曲同样会出现在「我的音乐 → 下载歌曲」。")
-                    .font(.system(size: 11))
-                    .foregroundStyle(AppStyle.tertiaryText)
             }
 
             Section {
@@ -358,23 +349,18 @@ struct ProfileView: View {
                     }
                 }
 
-                // 🔴 2026-11-19：不同网络环境下的音质从音质页挪进设置页。
-                NavigationLink {
-                    NetworkQualityView()
-                } label: {
-                    HStack {
-                        Label {
-                            Text("不同网络环境下的音质")
-                        } icon: {
-                            Image(systemName: "wifi")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(AppStyle.secondaryText)
-                        }
-                        Spacer()
-                        Text(sourceStore.cellularFallback ? "蜂窝省流已开启" : "已关闭")
-                            .foregroundStyle(AppStyle.tertiaryText)
+                // 🔴 v3.0.17：蜂窝省流直接做成开关 —— 开启后 4G/5G 自动降为高品音质，
+                //    不再跳二级页。绑定 sourceStore.cellularFallback。
+                Toggle(isOn: $sourceStore.cellularFallback) {
+                    Label {
+                        Text("蜂窝省流")
+                    } icon: {
+                        Image(systemName: "wifi")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(AppStyle.secondaryText)
                     }
                 }
+                .tint(AppStyle.accent)
 
                 HStack {
                     Label {
@@ -417,12 +403,7 @@ struct ProfileView: View {
                 // 自动预缓存开关（优先级高于 WiFi/蜂窝网络判断）
                 Toggle(isOn: autoPrecacheBinding) {
                     Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("自动预缓存下一首")
-                            Text("仅 WiFi 时生效，蜂窝/低数据模式自动关闭")
-                                .font(.system(size: 11))
-                                .foregroundStyle(AppStyle.tertiaryText)
-                        }
+                        Text("自动预缓存下一首")
                     } icon: {
                         LucideIcon(icon: .refreshCw, size: 18, color: AppStyle.secondaryText)
                     }
@@ -431,12 +412,7 @@ struct ProfileView: View {
                 // 🔴 v2.6.2：歌词页歌手写真背景
                 Toggle(isOn: $lyricsArtistPhoto) {
                     Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("歌词页歌手写真背景")
-                            Text("取不到歌手写真时自动回退为封面取色背景")
-                                .font(.system(size: 11))
-                                .foregroundStyle(AppStyle.tertiaryText)
-                        }
+                        Text("歌词页歌手写真背景")
                     } icon: {
                         LucideIcon(icon: .squareUser, size: 18, color: AppStyle.secondaryText)
                     }
@@ -446,12 +422,7 @@ struct ProfileView: View {
                 //    「我的音乐 → 下载歌曲」板块顶部也能直接设置。
                 Toggle(isOn: $downloadAlphabeticalSort) {
                     Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("下载歌曲按字母排序")
-                            Text("开启后按歌名拼音首字母分组并显示右侧 A–Z 索引；关闭则按下载顺序平铺。我的音乐页也可设置")
-                                .font(.system(size: 11))
-                                .foregroundStyle(AppStyle.tertiaryText)
-                        }
+                        Text("下载歌曲按字母排序")
                     } icon: {
                         LucideIcon(icon: .arrowUpAZ, size: 18, color: AppStyle.secondaryText)
                     }
