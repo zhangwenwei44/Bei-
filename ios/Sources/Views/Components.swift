@@ -1621,6 +1621,9 @@ struct SongRow: View {
     /// 才能根治。与 DownloadsList.downloadRow（v2.9.8 实机验证）同一套结构。
     var onPlay: (() -> Void)? = nil
 
+    var customFavState: Bool? = nil
+    var customFavToggle: (() -> Void)? = nil
+
     init(song: Song,
          isCurrent: Bool = false,
          isPlaying: Bool = false,
@@ -1628,7 +1631,9 @@ struct SongRow: View {
          artistFontSize: CGFloat = 13,
          trailing: AnyView? = nil,
          rowToken: String = "",
-         onPlay: (() -> Void)? = nil) {
+         onPlay: (() -> Void)? = nil,
+         customFavState: Bool? = nil,
+         customFavToggle: (() -> Void)? = nil) {
         self.song = song
         self.isCurrent = isCurrent
         self.isPlaying = isPlaying
@@ -1637,6 +1642,8 @@ struct SongRow: View {
         self.trailing = trailing
         self.rowToken = rowToken
         self.onPlay = onPlay
+        self.customFavState = customFavState
+        self.customFavToggle = customFavToggle
     }
 
     var body: some View {
@@ -1655,7 +1662,7 @@ struct SongRow: View {
             if let trailing {
                 trailing
             } else {
-                RowTrailingButtons(song: song)
+                RowTrailingButtons(song: song, customFavState: customFavState, customFavToggle: customFavToggle)
             }
         }
         .padding(.vertical, 10)
@@ -1736,17 +1743,28 @@ private struct LocalTagIfNeeded: View {
 /// 收藏按钮 / 更多菜单在它上层，照常可点。
 private struct RowTrailingButtons: View {
     let song: Song
+    var customFavState: Bool? = nil
+    var customFavToggle: (() -> Void)? = nil
     @ObservedObject private var library = LibraryStore.shared
+
+    private var isFav: Bool {
+        if let s = customFavState { return s }
+        return library.isFavorite(song)
+    }
 
     var body: some View {
         HStack(spacing: 4) {
             Button {
-                _ = library.toggleFavorite(song)
+                if let toggle = customFavToggle {
+                    toggle()
+                } else {
+                    _ = library.toggleFavorite(song)
+                }
                 Haptics.light()
             } label: {
-                Image(systemName: library.isFavorite(song) ? "heart.fill" : "heart")
+                Image(systemName: isFav ? "heart.fill" : "heart")
                     .font(.system(size: 16))
-                    .foregroundStyle(library.isFavorite(song) ? AppStyle.like : AppStyle.tertiaryText)
+                    .foregroundStyle(isFav ? AppStyle.like : AppStyle.tertiaryText)
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
