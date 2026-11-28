@@ -1054,6 +1054,11 @@ final class PlayerStore: ObservableObject {
     }
 
     func play() {
+        // 🔴 v3.0.9：点播放前先确保 AVAudioSession 处于激活的 .playback 状态。
+        // App 冷启动、来电/Siri 打断后、长时间后台挂起，session 都可能已失活或类别被复位，
+        // 此时 player.play() 会静默不推进播放头 —— 现象就是「点了播放没反应、进度条不动」。
+        // 每次 play() 前重新配置一次是安全的（同类别重复 setCategory 不会打断现有输出）。
+        configureAudioSession()
         guard player.currentItem != nil else {
             prepare(autoplay: true)
             return
