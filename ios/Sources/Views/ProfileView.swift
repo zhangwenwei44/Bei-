@@ -15,6 +15,8 @@ struct ProfileView: View {
     /// 订阅迷你播放条可见性，只为在播放时给设置列表底部留出安全间距（见下方 List 的 bottom padding）。
     @ObservedObject private var mini = PlayerStore.shared.mini
     @StateObject private var updater = AppUpdater.shared
+    /// 🔴 v3.0.15：设置页「缓存管理」行要显示占用摘要，订阅缓存统计变化。
+    @ObservedObject private var cacheManager = CacheManager.shared
     /// 自动预缓存下一首 —— 用户手动开关，优先级高于网络判断（默认开启）。
     @AppStorage("aurora.autoPrecache") private var autoPrecacheEnabled: Bool = true
     /// 🔴 v2.6.2：歌词页歌手写真背景开关（歌词页背景默认用当前歌手的写真）
@@ -351,9 +353,8 @@ struct ProfileView: View {
                         Spacer()
                         Text(sourceStore.quality.title)
                             .foregroundStyle(AppStyle.tertiaryText)
-                        LucideIcon(icon: .chevronRight, size: 12, color: AppStyle.tertiaryText)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(AppStyle.tertiaryText)
+                        // 🔴 v3.0.15：去掉手动画的 chevron —— List 里的 NavigationLink 自带系统箭头，
+                        //    两个叠在一起就是截图里的「> >」双箭头。
                     }
                 }
 
@@ -371,9 +372,6 @@ struct ProfileView: View {
                         }
                         Spacer()
                         Text(sourceStore.cellularFallback ? "蜂窝省流已开启" : "已关闭")
-                            .foregroundStyle(AppStyle.tertiaryText)
-                        LucideIcon(icon: .chevronRight, size: 12, color: AppStyle.tertiaryText)
-                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(AppStyle.tertiaryText)
                     }
                 }
@@ -473,8 +471,8 @@ struct ProfileView: View {
                                 .foregroundStyle(AppStyle.secondaryText)
                         }
                         Spacer()
-                        LucideIcon(icon: .chevronRight, size: 12, color: AppStyle.tertiaryText)
-                            .font(.system(size: 12, weight: .semibold))
+                        Text(cacheSummaryText)
+                            .font(.system(size: 13))
                             .foregroundStyle(AppStyle.tertiaryText)
                     }
                 }
@@ -617,6 +615,7 @@ struct ProfileView: View {
             Text(importNotice ?? "")
         }
         .task {
+            cacheManager.refresh()
             if case .idle = updater.phase {
                 await updater.check()
             }
@@ -646,6 +645,13 @@ struct ProfileView: View {
     private var sleepText: String {
         guard let remaining = store.sleepTimerRemaining, remaining > 0 else { return "关闭" }
         return "\(Int(ceil(remaining / 60))) 分钟后"
+    }
+
+    /// 🔴 v3.0.15：缓存管理行右侧的占用摘要（不含已下载歌曲，只算可清理的三类）。
+    private var cacheSummaryText: String {
+        let m = CacheManager.shared
+        let clearable = m.size(of: .images) + m.size(of: .playback) + m.size(of: .other)
+        return CacheManager.formattedByteCount(clearable)
     }
 
     private func headerText(_ text: String) -> some View {
