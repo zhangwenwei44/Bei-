@@ -839,7 +839,10 @@ final class PlayerStore: ObservableObject {
 
         player.replaceCurrentItem(with: item)
         itemThirdParty = thirdParty
-        failedHosts = []
+        // 🔴 v3.0.13：这里原来无条件 `failedHosts = []`。但 handlePlaybackFailure 是
+        // 「拉黑 host → prepare → attach」三步，拉黑结果在 attach 这一步就被清掉，
+        // 下一轮 resolve 的 excludedHosts 又是空集 → 永远解析回同一个坏节点，
+        // 「换源重试」形同虚设。改为由 prepare 入口按歌曲维度管理（见 step/play 入口）。
 
         // 🔴 会话恢复后的首次播放：把播放头跳回退出前的位置。
         //    只对恢复时那首歌生效；切歌 / 换源自动重试不会误跳。
@@ -1718,8 +1721,12 @@ final class PlayerStore: ObservableObject {
         // 🔴 v2.9.26：把坏节点拉黑 + 清掉当前歌的 URL 缓存，让重试真正换源。
         // 否则 prepare 命中缓存还是同一个坏 URL（如证书无效的 fs.youthandroid2.kugou.com），
         // 重新 attach 必然再次失败，而被去重逻辑吞掉 → 卡死在这一首。
+        // 🔴 v3.0.13：失败 host 拉黑数量上限从 8 改为 16，并且改为「淘汰最旧」而非
+        // 「满了全清」—— 全清会把刚拉黑的坏节点也放出来，等于没拉黑。
         failedHosts.insert(host)
-        if failedHosts.count > 8 { failedHosts.removeAll() }
+        if failedHosts.count > 16, let oldest = failedHosts.first {
+            failedHosts.remove(oldest)
+        }
         resolvedURLCache.removeValue(forKey: songID)
         playbackError = "当前节点不可用，正在换源"
         prepare(autoplay: true)
