@@ -270,6 +270,7 @@ final class PlayerStore: ObservableObject {
     // private var lastPublishedQuarterSecond = -1
     /// stall 自动恢复定时器 — 15 秒内没恢复就重新 attach
     private var stallRecoveryTimer: Timer?
+    private var routeChangeDebounceTimer: Timer?
     private var stalledSongID: String?
 
     var current: Song? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
@@ -1497,6 +1498,21 @@ final class PlayerStore: ObservableObject {
         }
     }
 
+
+    // v3.0.7 新增：配置音频会话，支持蓝牙A2DP输出（小爱音箱/蓝牙耳机）
+    private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback,
+                                    mode: .default,
+                                    options: [.allowBluetooth, .allowBluetoothA2DP])
+            try session.setActive(true, options: [])
+            Log.info("播放", "AVAudioSession 配置完成，启用蓝牙A2DP输出")
+        } catch {
+            Log.error("播放", "AVAudioSession 配置失败: \(error.localizedDescription)")
+        }
+    }
+
     private func installNotifications() {
         let center = NotificationCenter.default
 
@@ -1516,7 +1532,23 @@ final class PlayerStore: ObservableObject {
                   let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   let reason = AVAudioSession.RouteChangeReason(rawValue: raw),
                   reason == .oldDeviceUnavailable, self.isPlaying else { return }
-            self.pause()
+            // v3.0.7 修复：蓝牙/小爱音箱路由抖动，延迟1.2s复检路由，恢复则继续播放，不再立刻pause
+            self.routeChangeDebounceTimer?.invalidate()
+            self.routeChangeDebounceTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                let session = AVAudioSession.sharedInstance()
+                let hasBluetoothOutput = session.currentRoute.outputs.contains { out in
+                    out.portType == .bluetoothA2DP || out.portType == .bluetoothHFP
+                }
+                if hasBluetoothOutput {
+                    Log.info("播放", "蓝牙路由恢复，继续播放，不暂停")
+                    self.configureAudioSession()
+                    self.player.play()
+                    self.objectWillChange.send()
+                } else {
+                    self.pause()
+                }
+            }
         })
 
         // 电话/Siri/闹钟打断 → 自动恢复
