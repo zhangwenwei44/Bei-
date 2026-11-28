@@ -337,7 +337,7 @@ struct DiscoverView: View {
                     CoverImage(url: kugouAuth.avatarURL,
                                fallbackKeys: ["kg-user:\(kugouAuth.userId)"],
                                seed: kugouAuth.nickname,
-                               size: 30, corner: 8)  // 🔴 v2.8.4 头像改方形
+                               size: 30, corner: 5)  // 🔴 v2.8.4 头像改方形；🔴 v3.0.15 圆角统一 5
                     // 🔴 2026-11-13：登录态显示在「名字」上方（绿点 + 已连接）
                     // 🔴 2026-11-15：整块固定宽度 78pt —— 昵称长短变化不该把
                     //    右侧这一块（连同绿点）在 Spacer 上推来推去。
@@ -489,7 +489,8 @@ struct DiscoverView: View {
         VStack(spacing: 6) {
         ZStack {
             // 🔴 v2.9.15：所有入口统一浅色圆角方块背景（实验室也加上，与旁边按钮一致）
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            // 🔴 v3.0.15：圆角与横幅 / 头像 / 歌曲封面统一为 5
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(entry.color.opacity(0.16))
             if entry == .lab, let img = UIImage(named: "LabIcon") {
                     Image(uiImage: img)
@@ -2314,7 +2315,8 @@ private struct AdBannerCarousel: View {
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .frame(height: h)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // 🔴 v3.0.15：横幅圆角与头像 / 入口图标 / 歌曲封面统一为 5
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .overlay(alignment: .bottomTrailing) { dots(count: count) }
         .padding(.horizontal, 16)
         .padding(.top, 4)
