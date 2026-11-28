@@ -272,15 +272,7 @@ struct SearchView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            // ✅ v3.0.5：跨音源收藏爱心，移动到原旧爱心位置，移除无效旧爱心
-                            Button {
-                                _ = library.toggleFavorite(song)
-                            } label: {
-                                Image(systemName: isSongFavorited(song) ? "heart.fill" : "heart")
-                                    .foregroundColor(isSongFavorited(song) ? .red : .gray)
-                                    .frame(width: 28, height: 28)
-                            }
-                            .buttonStyle(.plain)
+                            // ✅ v3.0.6：删除外层独立爱心，跨音源收藏爱心内置在SongRow尾部（三点更多前面）
                             SongRow(song: song,
                                     isCurrent: store.current?.id == song.id,
                                     isPlaying: store.isPlaying,
@@ -288,6 +280,10 @@ struct SearchView: View {
                                         if isSelecting {
                                             if selected { selectedIDs.remove(song.id) } else { selectedIDs.insert(song.id) }
                                         } else { play(song) }
+                                    },
+                                    customFavState: isSongFavorited(song),
+                                    customFavToggle: {
+                                        _ = library.toggleFavorite(song)
                                     })
                                     .equatable()
                         }
