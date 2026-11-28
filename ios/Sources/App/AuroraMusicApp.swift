@@ -194,7 +194,7 @@ enum AudioSessionController {
             let route = session.currentRoute.outputs
                 .map { "\($0.portType.rawValue)/\($0.portName)" }
                 .joined(separator: ",")
-            Log.info("播放", "音频会话就绪 active=\(session.isActive) outputs=[\(route)]")
+            Log.info("播放", "音频会话就绪 outputs=[\(route)]")
         } catch {
             Log.error("播放", "音频会话配置失败：\(error.localizedDescription)")
         }
