@@ -2049,9 +2049,13 @@ private struct PlaylistFirstCover: View {
     private var taskID: String { "\(playlist.id)|\(refreshToken)" }
 
     private var resolvedURL: URL? {
+        // 🔴 2026-11-29：缩略图直接取「最后加入歌单」那首歌的封面。
+        //    解析完成前不要先顶歌单通用封面（服务端 pic 往往是旧选曲封面，
+        //    用户先看到一张别的图、再换成最新一首，正是反馈的闪一下问题）。
+        //    只有最新一首封面确实取不到时，才在 resolveCover 兜底链里回退通用封面。
         if loaded { return info.art ?? fallbackURL }
         if let cached = Self.cached(playlist.id), let art = cached.art { return art }
-        return fallbackURL
+        return nil
     }
     private var fallbackURL: URL? { playlist.coverURL.flatMap { URL(string: $0) } }
 
@@ -2115,6 +2119,11 @@ private struct PlaylistFirstCover: View {
                     } else {
                         newInfo.art = await CoverResolver.shared.resolveCover(for: keys)
                     }
+                }
+                // 最新一首封面实在取不到时，才把歌单通用封面挂到 list 兜底键上，
+                // 供 CoverImage 兜底链命中；正常路径仍优先显示最新一首的专辑图。
+                if let fb = fallbackURL {
+                    CoverResolver.shared.register(fb, for: "kg-list:\(playlist.id)")
                 }
                 // 🔴 2026-11-26：notify 触发 refreshToken 变化时旧 task 会被取消，
                 //    这里挡住它晚到的结果，避免把「新首曲」的封面又覆盖回旧封面。
