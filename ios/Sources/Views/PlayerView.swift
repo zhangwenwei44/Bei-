@@ -3519,27 +3519,24 @@ struct KugouLyricsPage: View {
                     .frame(width: size.width, height: size.height)
                     .clipped()
             }
+            // 🔴 2026-11-29：取色 / 压暗渐变垫在写真下层（只给无写真的主题压底），
+            //    歌手写真铺在最上层、不加 0.85 蒙版、不被渐变压暗，恢复以前的通透效果。
+            LinearGradient(colors: [palette.light.opacity(0.38),
+                                    palette.main.opacity(0.56),
+                                    palette.dark.opacity(0.82),
+                                    palette.dark.opacity(0.94)],
+                           startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [.clear, .clear,
+                                    Color.black.opacity(0.10),
+                                    Color.black.opacity(0.28)],
+                           startPoint: .top, endPoint: .bottom)
             if photoBackdrop {
                 ArtistPhotoBackdrop(artist: store.current?.artist ?? "",
                                     title: store.current?.title ?? "",
                                     hash: store.current?.kugouHash ?? "")
                     .frame(width: size.width, height: size.height)
                     .clipped()
-                    .opacity(0.85)
             }
-            // 🔴 2026-11-22(三)：末段原用 palette.near —— 它是取色的【互补色】(h+180)，
-            //    蓝色封面 → 黄棕色 → 底部和上面两种颜色、很丑（用户截图实锤）。
-            //    改成同色系 palette.dark，整页只用一个色相、由浅到深自然过渡。
-            LinearGradient(colors: [palette.light.opacity(0.38),
-                                    palette.main.opacity(0.56),
-                                    palette.dark.opacity(0.82),
-                                    palette.dark.opacity(0.94)],
-                           startPoint: .top, endPoint: .bottom)
-            // 底部再压一层暗，保证白色歌词在任何封面色上都有足够对比度。
-            LinearGradient(colors: [.clear, .clear,
-                                    Color.black.opacity(0.10),
-                                    Color.black.opacity(0.28)],
-                           startPoint: .top, endPoint: .bottom)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
