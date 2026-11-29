@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - 音效面板（🔴 2026-11-19 改为白色背景 + 新图标 + 自定义均衡器）
+// MARK: - 音效面板（🔴 v3.0.18 重做视觉：浅灰背景 + 圆角卡片 + 图标底板 + 柔和投影）
 
 /// 全屏页面：自定义返回栏 + 渐变横幅 + 预设卡片列表（单选，点一下即时生效）
 /// + 「自定义音效」均衡器入口 + 底部「当前音效」栏 + 总开关。
@@ -20,7 +20,7 @@ struct SoundEffectPanel: View {
 
     var body: some View {
         ZStack {
-            Color.white.ignoresSafeArea()
+            AppStyle.background.ignoresSafeArea()
             VStack(spacing: 0) {
                 header
                 ScrollView {
@@ -68,25 +68,36 @@ struct SoundEffectPanel: View {
             Color.clear.frame(width: 44, height: 44)
         }
         .frame(height: 52)
-        .background(Color.white)
+        .background(AppStyle.background)
     }
 
     // MARK: - 渐变横幅卡片
 
     private var banner: some View {
         ZStack(alignment: .leading) {
-            LinearGradient(colors: [AppStyle.accent.opacity(0.20), AppStyle.accent.opacity(0.07)],
+            LinearGradient(colors: [AppStyle.accent.opacity(0.22), AppStyle.accent.opacity(0.06)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+
+            // 右侧装饰波形（淡色、不抢主内容）
+            HStack {
+                Spacer()
+                SoundEffectWaveIcon()
+                    .fill(AppStyle.accent.opacity(0.10))
+                    .frame(width: 92, height: 52)
+                    .padding(.trailing, 10)
+            }
+
             HStack(spacing: 14) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(AppStyle.accent.opacity(0.16))
                     SoundEffectWaveIcon()
                         .fill(AppStyle.accent)
                         .padding(11)
                 }
                 .frame(width: 52, height: 52)
+
                 VStack(alignment: .leading, spacing: 6) {
                     Text("音效")
                         .font(.system(size: 18, weight: .bold))
@@ -100,6 +111,7 @@ struct SoundEffectPanel: View {
             .padding(16)
         }
         .padding(.horizontal, 16)
+        .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 3)
     }
 
     // MARK: - 预设卡片（单选；自定义项打开均衡器）
@@ -114,12 +126,15 @@ struct SoundEffectPanel: View {
             }
             Haptics.light()
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 13) {
                 ZStack {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(selected ? AppStyle.accent.opacity(0.14) : AppStyle.surfaceHigh)
                     SoundEffectWaveIcon()
-                        .fill(selected ? AppStyle.accent : Color(uiColor: UIColor(white: 0.45, alpha: 1)))
+                        .fill(selected ? AppStyle.accent : AppStyle.secondaryText)
+                        .padding(10)
                 }
-                .frame(width: 30, height: 30)
+                .frame(width: 40, height: 40)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(preset.title)
@@ -141,17 +156,17 @@ struct SoundEffectPanel: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.vertical, 13)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(selected ? AppStyle.accent.opacity(0.10) : Color.white)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(selected ? AppStyle.accent.opacity(0.08) : AppStyle.surface)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(selected ? AppStyle.accent.opacity(0.45)
-                                     : Color(uiColor: UIColor(white: 0.90, alpha: 1)),
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .stroke(selected ? AppStyle.accent.opacity(0.45) : AppStyle.stroke,
                             lineWidth: selected ? 1 : 0.5)
             )
+            .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -177,10 +192,10 @@ struct SoundEffectPanel: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .background(Color.white)
+        .background(AppStyle.surface)
         .overlay(
             Rectangle()
-                .fill(Color(uiColor: UIColor(white: 0.90, alpha: 1)))
+                .fill(AppStyle.stroke)
                 .frame(height: 0.5),
             alignment: .top
         )
