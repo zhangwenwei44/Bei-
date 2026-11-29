@@ -120,7 +120,7 @@ final class SessionVault: ObservableObject {
         // Keychain 里再存一份（重装后能找回授权码，也方便排查）
         VaultKeychain.write(Self.normalize(code), svc: keychainSvc, acct: sealAcct + "2")
         // 沙盒文件再存一份（Keychain 在自签 / TrollStore 环境静默失败时兜底）
-        writeActivationFile(device: machineID, code: Self.normalize(code))
+        Self.writeActivationFile(device: machineID, code: Self.normalize(code))
         unsealed = true
         Haptics.success()
         Log.info("授权", "本地激活成功")
@@ -237,7 +237,7 @@ final class SessionVault: ObservableObject {
         d.set(true, forKey: activatedKey)
         d.set(code, forKey: savedCodeKey)
         d.set(machineID, forKey: machineDefKey)
-        writeActivationFile(device: machineID, code: code)
+        Self.writeActivationFile(device: machineID, code: code)
         VaultKeychain.write(code, svc: keychainSvc, acct: sealAcct + "2")
         Log.info("授权", "已从兜底记录恢复激活态，无需重新输入解锁码")
     }
