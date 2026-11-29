@@ -44,6 +44,10 @@ final class SessionVault: ObservableObject {
         machineID = Self.loadOrCreateMachine(svc: keychainSvc,
                                              acct: machineAcct,
                                              defKey: machineDefKey)
+        // 🔴 v3.0.18：启动先从 Keychain / 激活文件兜底恢复已保存的授权码，
+        //    回写 UserDefaults 后再判定 —— 冷启动 / 重装后只要兜底记录还在，
+        //    就不用重新输入解锁码。
+        restoreActivationIfNeeded()
         unsealed = offlineCheck()
     }
 
@@ -115,6 +119,8 @@ final class SessionVault: ObservableObject {
         d.set(Self.normalize(code), forKey: savedCodeKey)
         // Keychain 里再存一份（重装后能找回授权码，也方便排查）
         VaultKeychain.write(Self.normalize(code), svc: keychainSvc, acct: sealAcct + "2")
+        // 沙盒文件再存一份（Keychain 在自签 / TrollStore 环境静默失败时兜底）
+        writeActivationFile(device: machineID, code: Self.normalize(code))
         unsealed = true
         Haptics.success()
         Log.info("授权", "本地激活成功")
@@ -185,6 +191,55 @@ final class SessionVault: ObservableObject {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         try? value.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: - 激活态兜底文件（Application Support，不进「文件」App 可见目录）
+
+    private static func activationFileURL() -> URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                  in: .userDomainMask).first else { return nil }
+        return base.appendingPathComponent("activation.bin")
+    }
+
+    /// 读取兜底文件里保存的「设备码 | 授权码」。
+    static func readActivationFile() -> (device: String, code: String)? {
+        guard let url = activationFileURL(),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "|", maxSplits: 1, omittingEmptySubsequences: true)
+        guard parts.count == 2 else { return nil }
+        return (device: String(parts[0]), code: String(parts[1]))
+    }
+
+    private static func writeActivationFile(device: String, code: String) {
+        guard let url = activationFileURL() else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try? "\(device)|\(code)".write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// 启动兜底：UserDefaults 被清（重装 / 清数据）时，从 Keychain → 激活文件
+    /// 找回已保存的授权码；与当前设备码匹配就回写默认值，避免重复输解锁码。
+    private func restoreActivationIfNeeded() {
+        let d = UserDefaults.standard
+        let saved = d.string(forKey: savedCodeKey)
+        if d.bool(forKey: activatedKey), let saved, !saved.isEmpty { return }
+
+        var code = VaultKeychain.read(svc: keychainSvc, acct: sealAcct + "2")
+
+        if code == nil || code?.isEmpty == true {
+            if let file = Self.readActivationFile() {
+                code = file.code
+            }
+        }
+        guard let code, !code.isEmpty else { return }
+        // 兜底记录必须属于当前设备码，否则（换机 / 设备码重置）不放行。
+        guard LicenseCode.matches(code, device: machineID) else { return }
+        d.set(true, forKey: activatedKey)
+        d.set(code, forKey: savedCodeKey)
+        d.set(machineID, forKey: machineDefKey)
+        writeActivationFile(device: machineID, code: code)
+        VaultKeychain.write(code, svc: keychainSvc, acct: sealAcct + "2")
+        Log.info("授权", "已从兜底记录恢复激活态，无需重新输入解锁码")
     }
 }
 

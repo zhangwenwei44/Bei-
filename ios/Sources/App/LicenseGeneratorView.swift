@@ -70,17 +70,34 @@ enum LicenseAdmin {
     /// 🔴 2026-11-26：解锁状态改为**仅本次进程有效**（内存态），重启 App 必须重新验证。
     ///    旧版存 UserDefaults（`aurora.license.adminUnlocked`），别人用配置文件修改工具
     ///    把这个 key 改成 true 就能免口令进生成器签任意授权码 —— 这是「不用代码移除锁」
-    ///    的最低门槛路径，必须堵死。内存态对配置文件改动免疫。
+    ///    的最低门槛路径，必须堵死。
+    /// 🔴 v3.0.18：按用户要求，管理员口令验证通过后**记住解锁态**（落 Keychain，
+    ///    不走 UserDefaults，配置文件改键无效）；重启 / 再次进入生成器不再重输口令。
     private static var sessionUnlocked = false
     /// 🔴 2026-11-27：管理员口令（仅内存态）——签发走服务端 /issue 时需要它鉴权。
     private static var sessionToken = ""
 
-    static var isUnlocked: Bool { sessionUnlocked }
+    /// Keychain 里持久化的解锁标记账户。
+    private static var adminAcct: String { Entropy.sealAcct + "admin" }
+
+    private static var persistedUnlocked: Bool {
+        VaultKeychain.read(svc: Entropy.svc, acct: adminAcct) == "1"
+    }
+
+    static var isUnlocked: Bool { sessionUnlocked || persistedUnlocked }
     static var token: String { sessionToken }
 
-    static func unlock(token: String = "") { sessionUnlocked = true; sessionToken = token }
+    static func unlock(token: String = "") {
+        sessionUnlocked = true
+        sessionToken = token
+        VaultKeychain.write("1", svc: Entropy.svc, acct: adminAcct)
+    }
 
-    static func lock() { sessionUnlocked = false; sessionToken = "" }
+    static func lock() {
+        sessionUnlocked = false
+        sessionToken = ""
+        VaultKeychain.delete(svc: Entropy.svc, acct: adminAcct)
+    }
 
     /// 🔴 v2.9.11 安全修复（真实事故，2026-11-01）：
     ///   旧版本把管理口令**硬编码进二进制**（`static let passcode = "…"`），

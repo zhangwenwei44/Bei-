@@ -63,9 +63,32 @@ enum LicenseGate {
         // 没注入密钥的构建（本地裸构建）放行，避免把开发包锁死
         guard LicenseCode.isConfigured else { return true }
         let d = UserDefaults.standard
-        guard d.bool(forKey: Entropy.actFlag) else { return false }
-        guard let device = d.string(forKey: Entropy.unitDef), !device.isEmpty,
-              let code = d.string(forKey: Entropy.ticket), !code.isEmpty else { return false }
-        return LicenseCode.matches(code, device: device)
+
+        var device = d.string(forKey: Entropy.unitDef)
+        var code = d.string(forKey: Entropy.ticket)
+
+        // 🔴 v3.0.18：UserDefaults 被清（重装 / 清数据）时，依次从
+        //    Keychain → 激活文件兜底找回授权码，匹配当前设备码后回写默认值。
+        if code == nil || code?.isEmpty == true {
+            if let kc = VaultKeychain.read(svc: Entropy.svc, acct: Entropy.sealAcct + "2") {
+                code = kc
+            } else if let file = SessionVault.readActivationFile() {
+                code = file.code
+                if device == nil || device?.isEmpty == true { device = file.device }
+            }
+        }
+        if device == nil || device?.isEmpty == true {
+            device = SessionVault.shared.machineID
+        }
+        guard let device, !device.isEmpty, let code, !code.isEmpty else { return false }
+        guard LicenseCode.matches(code, device: device) else { return false }
+
+        // 兜底命中：补写回 UserDefaults，后续判定直接走默认值。
+        if !d.bool(forKey: Entropy.actFlag) {
+            d.set(true, forKey: Entropy.actFlag)
+            d.set(code, forKey: Entropy.ticket)
+            d.set(device, forKey: Entropy.unitDef)
+        }
+        return true
     }
 }
