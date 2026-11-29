@@ -172,22 +172,13 @@ struct PlayerView: View {
                 // 于是 isLandscape 仍为 true → 横屏播放器和竖屏歌词页同时渲染、左右错乱拼接（实测截图）。
                 // 改成 else-if 链：isLyricsPage 一开，横屏播放器整棵移出视图树，从根上消除拼接。
                 if isLyricsPage {
-                    // 🔴 2026-11-10：沉浸式封面主题走酷狗同款歌词页（顶栏 ∨、歌名居中带标签、
-                    //    竖屏播放器同款动作行、进度条时间在下、缩小后的控件行）；
-                    //    经典封面 / 歌手写真主题仍用原 LyricsPageView，一个像素都不动。
-                    if playerPageTheme == .immersiveCover {
-                        KugouLyricsPage(isShown: $isLyricsPage,
-                                        onEnterLandscape: enterLandscapeFromLyrics)
-                            .environmentObject(store)
-                            .transition(.opacity)
-                            .zIndex(10)
-                    } else {
-                        LyricsPageView(isShown: $isLyricsPage,
-                                       onEnterLandscape: enterLandscapeFromLyrics)
-                            .environmentObject(store)
-                            .transition(.opacity)
-                            .zIndex(10)
-                    }
+                    // 🔴 2026-11-29：三个主题统一走酷狗同款歌词页（顶栏 ∨、歌名居中带标签、
+                    //    竖屏播放器同款动作行、进度条时间在下、缩小后的控件行）。
+                    KugouLyricsPage(isShown: $isLyricsPage,
+                                    onEnterLandscape: enterLandscapeFromLyrics)
+                        .environmentObject(store)
+                        .transition(.opacity)
+                        .zIndex(10)
                 } else if isLandscape {
                     // 横屏播放器：右上角按钮强制旋转后接管（唱片在左、信息在右）
                     landscapeBody()
@@ -757,54 +748,26 @@ struct PlayerView: View {
             //    → deck 顶部（歌名起）整体上移；控件行仍在 deck 底部，位置不变。
             //    🔴 第二轮用户反馈「往下移点，调太多了」：32pt → 16pt，保留一半上移量。
             //    其它两个主题一行不动。
-            // 🔴 2026-11-13：沉浸式封面主题改酷狗同款进度条 ——
-            //    细条 + 小圆定位点，时间文字移到条【下方】两端（旧版时间与条同一行）。
-            //    经典封面 / 歌手写真主题保持原来的 classicProgressBlock 不变。
-            if playerPageTheme == .immersiveCover {
-                ImmersiveCoverProgressBlock(playback: store.playback)
-                    .frame(height: 34)
-                    // 🔴 2026-11-19：实验室布局微调（进度条位置）
-                    .offset(x: layoutTargeted ? layout.progressX : 0,
-                            y: layoutTargeted ? layout.progressY : 0)
-                    // 🔴 控件行因圆盘加大从 54→66，这里同步把下方留白 16→4，
-                    //    deck 总高不变 → 歌名 / 歌词 / 动作行的位置保持原样，
-                    //    不会因为「按钮加大」把上半屏内容又往上顶。
-                    .padding(.bottom, 4)
-            } else {
-                classicProgressBlock
-                    .frame(height: 34)
-                    // 🔴 2026-11-19：实验室布局微调（进度条位置）
-                    .offset(x: layoutTargeted ? layout.progressX : 0,
-                            y: layoutTargeted ? layout.progressY : 0)
-                    // 🔴 2026-11-19：方形(经典)主题「歌名 / 歌词 / 动作行 / 进度条上移，
-                    //    播放控件行不动」—— 在进度条与控件行之间加留白，deck 变高 →
-                    //    弹性封面区缩小 → 上方各块整体上移；控件行仍在 deck 底部不动。
-                    .padding(.bottom, playerPageTheme == .classic ? 20 : 0)
-            }
+            // 🔴 2026-11-29：三个主题统一酷狗同款进度条 ——
+            //    细条 + 小圆定位点，时间文字移到条【下方】两端。
+            ImmersiveCoverProgressBlock(playback: store.playback)
+                .frame(height: 34)
+                // 🔴 2026-11-19：实验室布局微调（进度条位置）
+                .offset(x: layoutTargeted ? layout.progressX : 0,
+                        y: layoutTargeted ? layout.progressY : 0)
+                // 🔴 控件行因圆盘加大从 54→66，这里同步把下方留白 16→4，
+                //    deck 总高不变 → 歌名 / 歌词 / 动作行的位置保持原样。
+                .padding(.bottom, 4)
 
             // 🔴 v2.5.47：播放控制行左右间距与动作行一致（收窄 10pt）
-            // 🔴 2026-11-10：沉浸式封面主题换成酷狗自绘控件行（实心三角上一首/下一首、
-            //    半透明白圆盘播放键）；顺序/随机/循环与列表沿用经典主题的 SF Symbol。
-            // 🔴 2026-11-13：圆盘加大到 64pt，行高跟着 54→66（否则圆会被切）。
-            //    经典封面 / 歌手写真主题保持原来的 classicDeckControls 不变。
-            if playerPageTheme == .immersiveCover {
-                KugouControlsRow(playSize: layoutTargeted ? layout.playSize : 64)
-                    .frame(height: max(66, (layoutTargeted ? layout.playSize : 64) + 2))
-                    .padding(.horizontal, -10)
-                    // 🔴 2026-11-18：沉浸主题控件行单独下移一点（动作行/进度条不动）。
-                    // 🔴 2026-11-19：叠加实验室布局微调（控件行位置）。
-                    .offset(x: layoutTargeted ? layout.controlsX : 0,
-                            y: 8 + (layoutTargeted ? layout.controlsY : 0))
-            } else {
-                classicDeckControls
-                    .frame(height: max(54, (layoutTargeted ? layout.playSize : 62) + 2))
-                    .padding(.horizontal, -10)
-                    // 🔴 2026-11-18：写真主题控件行跟沉浸主题一样下移一点；经典主题不动。
-                    // 🔴 2026-11-19：叠加实验室布局微调（控件行位置）。
-                    .offset(x: layoutTargeted ? layout.controlsX : 0,
-                            y: (playerPageTheme == .artistPhoto ? 8 : 0)
-                                + (layoutTargeted ? layout.controlsY : 0))
-            }
+            // 🔴 2026-11-29：三个主题统一酷狗自绘控件行（实心三角上一首/下一首、
+            //    半透明白圆盘播放键），圆盘 64pt、行高 66。
+            KugouControlsRow(playSize: layoutTargeted ? layout.playSize : 64)
+                .frame(height: max(66, (layoutTargeted ? layout.playSize : 64) + 2))
+                .padding(.horizontal, -10)
+                // 🔴 2026-11-19：叠加实验室布局微调（控件行位置）。
+                .offset(x: layoutTargeted ? layout.controlsX : 0,
+                        y: 8 + (layoutTargeted ? layout.controlsY : 0))
         }
         // 🔴 v2.5.45：左右间距与专辑封面齐平（之前固定 15，导致信息区比专辑更宽）
         .padding(.horizontal, classicSideInset)
@@ -814,110 +777,7 @@ struct PlayerView: View {
         .padding(.bottom, deckBottomPadding)
     }
 
-    /// 流光进度条 —— 已拆到独立子视图 ClassicProgressBlock（见其注释）：
-    /// 4fps 实时进度刷新被限制在这一小块，不再整树重建（横屏按钮吞点击的根因）。
-    private var classicProgressBlock: some View {
-        ClassicProgressBlock(playback: store.playback, dominantColor: dominantColor)
-    }
-
-    // MARK: 控件行：循环 ← 上一曲/播放/下一曲 → 队列
-    // 🔴 v2.5.39：参考图版式 —— 全部改成"裸图标"（去掉玻璃圆底/渐变圆），
-    // 白色实心图标 + 轻微投影，横向均分；播放键最大号。
-
-    private var classicDeckControls: some View {
-        ZStack {
-            // 两侧：循环 / 队列
-            HStack {
-                classicModeButton
-                Spacer(minLength: 0)
-                classicQueueButton
-            }
-
-            // 中间三个：上一曲 / 播放暂停 / 下一曲
-            HStack(spacing: 34) {
-                classicPrevNextButton(icon: "backward.end.fill") { store.step(-1) }
-                if playerPageTheme == .artistPhoto {
-                    circledPlayPauseButton
-                } else {
-                    classicPlayPauseButton
-                }
-                classicPrevNextButton(icon: "forward.end.fill") { store.step(1) }
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 56)
-    }
-
-    /// 🔴 2026-11-17：歌手写真主题的播放/暂停与歌词页同款 —— 半透明白圆盘 + 描边。
-    ///    经典主题仍用无圆底的 classicPlayPauseButton（用户只要求写真主题改）。
-    private var circledPlayPauseButton: some View {
-        let d = layoutTargeted ? layout.playSize : 62
-        return Button { store.toggle(); Haptics.soft() } label: {
-            ZStack {
-                Circle()
-                    .fill(.white.opacity(0.16))
-                    // 🔴 2026-11-19：写真主题播放圆默认 62pt（与歌词页一致），
-                    //    实验室里可按真机需要继续调整按钮大小。
-                    .frame(width: d, height: d)
-                    .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
-                if store.isLoading || (store.isBuffering && store.isPlaying) {
-                    ProgressView().tint(.white)
-                } else {
-                    Image(systemName: store.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: max(18, d * 0.39), weight: .bold))
-                        .foregroundStyle(.white)
-                        .offset(x: store.isPlaying ? 0 : 2)
-                }
-            }
-            .frame(width: d + 10, height: d + 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 模式按钮（裸图标；激活时用主色高亮）
-    /// 🔴 2026-11-11：图标换成酷狗真机截图 1:1 描摹矢量（PlayerModeIcon），
-    ///    三个模式共用同一套自绘轮廓，高亮逻辑与原来完全一致。
-    private var classicModeButton: some View {
-        let active = store.mode != .order
-        return Button { store.cycleMode(); Haptics.light() } label: {
-            PlayerModeIcon(mode: store.mode, size: 20)
-                .foregroundStyle(active ? dominantColor : .white.opacity(0.85))
-                .frame(width: 44, height: 48)
-                .contentShape(Rectangle())
-                .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 队列按钮（裸图标）
-    private var classicQueueButton: some View {
-        Button { QueuePresentation.shared.present(); Haptics.light() } label: {
-            Image(systemName: "list.bullet")
-                .font(.system(size: 19, weight: .medium))
-                // 🔴 不再读 sheet 呈现态：打开后播放页本来就被列表盖住，
-                //    读它只会让按钮跟着高频状态发布重算。
-                .foregroundStyle(.white.opacity(0.85))
-                .frame(width: 44, height: 48)
-                .contentShape(Rectangle())
-                .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 上一曲/下一曲（裸图标，白色实心）
-    private func classicPrevNextButton(icon: String, action: @escaping () -> Void) -> some View {
-        Button { action(); Haptics.light() } label: {
-            Image(systemName: icon)
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 52, height: 52)
-                .contentShape(Rectangle())
-                .shadow(color: .black.opacity(0.32), radius: 3, y: 1)
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 播放暂停（参考图：大白图标，无圆底）；加载/缓冲时转圈
+    /// 播放暂停（参考图：大白图标，无圆底）；加载/缓冲时转圈（横屏播放器复用）
     private var classicPlayPauseButton: some View {
         let d = layoutTargeted ? layout.playSize : 62
         return Button { store.toggle(); Haptics.soft() } label: {
@@ -2448,89 +2308,6 @@ private struct LyricsBottomBar: View {
 // 「要点几下才有反应」、暂停后再按播放没反应（v2.5.34 用户实测）。
 // 拆分后：需要实时进度/歌词高亮的小块 UI 自己订阅，PlayerView 本体只随
 // 切歌/播放暂停等低频状态重建，按钮所在的树保持稳定，点击必中。
-
-/// 经典主题流光进度条（accent 渐变 + ultraThinMaterial 轨道 + 顶部高光 + 游动光点 + 发光滑块）。
-private struct ClassicProgressBlock: View {
-    @EnvironmentObject private var store: PlayerStore
-    @ObservedObject var playback: PlaybackProgress
-    let dominantColor: Color
-    @State private var isScrubbing = false
-    @State private var scrubValue: Double = 0
-
-    private var displayTime: Double { isScrubbing ? scrubValue : playback.currentTime }
-
-    var body: some View {
-        // 🔴 v2.5.40 参考图版式：「已播时间 —— 细白进度条 —— 总时长」同一行，
-        // 时间贴两侧（不再叠在下方 / 不放 ±15s 按钮）；细白条 + 白色圆滑标，拖动可 seek。
-        HStack(spacing: 12) {
-            Text(displayTime.clockString)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.78))
-                .frame(minWidth: 38, alignment: .leading)
-
-            GeometryReader { geo in
-                let gWidth = geo.size.width
-                let thumbX = min(max(playback.progress * gWidth, 5), max(gWidth - 5, 5))
-                let trackH: CGFloat = 4
-
-                ZStack(alignment: .leading) {
-                    // 轨道（半透明白）
-                    Capsule()
-                        .fill(.white.opacity(0.30))
-                        .frame(height: trackH)
-                    // 已播段（实白）
-                    Capsule()
-                        .fill(.white)
-                        .frame(width: thumbX, height: trackH)
-                    // 滑标（拖动时放大）
-                    Circle()
-                        .fill(.white)
-                        .frame(width: isScrubbing ? 20 : 12, height: isScrubbing ? 20 : 12)
-                        .shadow(color: .black.opacity(isScrubbing ? 0.35 : 0.25),
-                                radius: isScrubbing ? 6 : 3, y: 0)
-                        .offset(x: thumbX - (isScrubbing ? 10 : 6))
-                        .animation(.spring(response: 0.24, dampingFraction: 0.76), value: isScrubbing)
-                }
-                .frame(width: gWidth, height: 24)
-                .contentShape(Rectangle())
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            if !isScrubbing { scrubValue = playback.currentTime; Haptics.soft() }
-                            isScrubbing = true
-                            scrubValue = min(max(value.location.x / max(gWidth, 1), 0), 1) * playback.duration
-                        }
-                        .onEnded { _ in
-                            store.seek(to: scrubValue); isScrubbing = false; Haptics.light()
-                        }
-                )
-                .overlay(alignment: .topLeading) {
-                    if isScrubbing {
-                        Text(displayTime.clockString)
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 9).padding(.vertical, 5)
-                            .background {
-                                Capsule().fill(.black.opacity(0.48))
-                                    .overlay { Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.7) }
-                            }
-                            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-                            .offset(x: min(max(thumbX - 31, 0), max(gWidth - 62, 0)), y: -28)
-                            .transition(.scale(scale: 0.92).combined(with: .opacity))
-                    }
-                }
-            }
-            .frame(height: 24)
-
-            Text(playback.duration.clockString)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.78))
-                .frame(minWidth: 38, alignment: .trailing)
-        }
-        .frame(height: 28)
-        .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isScrubbing)
-    }
-}
 
 /// 🔴 2026-11-13：沉浸式封面主题专用「酷狗同款」进度条。
 ///
