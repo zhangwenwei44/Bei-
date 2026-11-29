@@ -130,9 +130,8 @@ struct SoundEffectPanel: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(selected ? AppStyle.accent.opacity(0.14) : AppStyle.surfaceHigh)
-                    SoundEffectWaveIcon()
-                        .fill(selected ? AppStyle.accent : AppStyle.secondaryText)
-                        .padding(10)
+                    LucideIcon(icon: Self.icon(for: preset), size: 20,
+                               color: selected ? AppStyle.accent : AppStyle.secondaryText)
                 }
                 .frame(width: 40, height: 40)
 
@@ -204,5 +203,17 @@ struct SoundEffectPanel: View {
     private func select(_ preset: SoundEffectPreset) {
         setting.current = preset
         if preset != .off { lastOnRaw = preset.rawValue }
+    }
+
+    /// 每个预设对应仓库内已有的 Lucide 矢量图标。
+    private static func icon(for preset: SoundEffectPreset) -> Lucide {
+        switch preset {
+        case .off:      return .audioWaveform
+        case .bass:     return .disc3
+        case .vocal:    return .squareUser
+        case .surround: return .chartPie
+        case .live:     return .radioTower
+        case .custom:   return .slidersHorizontal
+        }
     }
 }

@@ -714,20 +714,6 @@ struct CoverImage: View {
         url ?? resolved ?? CoverResolver.shared.firstAvailable(fallbackKeys)
     }
 
-    /// 🔴 2026-11-15：沉浸式头图首帧「黑色闪屏」的根因是 hiRes 请求既不读也不写
-    ///    共享小图缓存，进页面必定先画一帧深色兜底再等下载。
-    ///    这里把所有「已经拿到的同图」都找出来先顶上：高清缓存 → 小图缓存 →
-    ///    登记表 URL → 尺寸变体（400↔200 / 800↔480）的缓存，高清到位后无感替换。
-    private var cachedPlaceholder: UIImage? {
-        guard hiRes || prefillCached else { return nil }
-        let maxPixel = min(size * 3, 1200)
-        for u in cachedImageCandidates() {
-            if let hit = CoverLoader.cachedHiRes(u, maxPixelSize: maxPixel) { return hit }
-            if let hit = CoverCache.shared.image(for: u) { return hit }
-        }
-        return nil
-    }
-
     private func cachedImageCandidates() -> [URL] {
         var base: [URL] = []
         if let url { base.append(url) }
@@ -750,9 +736,20 @@ struct CoverImage: View {
         return base + variants
     }
 
-    /// 真正绘制的图：高清请求完成前，大图先用缓存图顶上（见 cachedPlaceholder）。
+    /// 🔴 2026-11-29：所有封面都先查共享内存/磁盘缓存同步顶上，避免每次切回推荐页
+    ///    `.task` 重启把 @State 清空、先过一帧占位再等异步加载造成的「闪一下」。
+    private var cachedCover: UIImage? {
+        let maxPixel = min(size * 3, 1200)
+        for u in cachedImageCandidates() {
+            if let hit = CoverLoader.cachedHiRes(u, maxPixelSize: maxPixel) { return hit }
+            if let hit = CoverCache.shared.image(for: u) { return hit }
+        }
+        return nil
+    }
+
+    /// 真正绘制的图：异步请求完成前，先用共享缓存里已有的同图顶上。
     private var displayImage: UIImage? {
-        image ?? ((hiRes || prefillCached) ? cachedPlaceholder : nil)
+        image ?? cachedCover
     }
 
     /// 🔴 2026-11-25：每次真正显示的图变化时通知（含缓存首帧 / 高清替换），
@@ -817,10 +814,9 @@ struct CoverImage: View {
         //    避免新歌联网失败时 installFallbackIfNeeded() 因 image != nil 跳过
         //    → 迷你条继续显示上一首封面。清空与加载绑在同一 task，顺序可靠。
         .task(id: taskKey) {
-            image = nil
-            // 缓存首帧（大图专用）也回报一次亮度：和 onAppear/onChange 走同一个
-            // 去重的状态写入，谁先到都行，确保白色图一定被判定。
-            if let cached = cachedPlaceholder { notifyImageReady(cached) }
+            // 有缓存图就保留，不先清空占位；无缓存才清掉上一首，避免切页闪一下。
+            if cachedCover == nil { image = nil }
+            if let cached = cachedCover { notifyImageReady(cached) }
             await load()
         }
     }
