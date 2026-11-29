@@ -2061,7 +2061,13 @@ private struct PlaylistFirstCover: View {
 
     private var effectiveFallbackKeys: [String] {
         var keys = loaded ? info.keys : (Self.cached(playlist.id)?.keys ?? [])
-        keys.append("kg-list:\(playlist.id)")
+        // 🔴 2026-11-29：解析完成前不要把歌单通用封面（kg-list:）塞进兜底链。
+        //    否则上一次进详情页时登记过的通用封面会被 CoverImage 同步缓存顶上，
+        //    先闪一张旧选曲/其它歌的图，再换成最新一首 —— 正是反馈的「先显示别的图」。
+        //    只有最新一首封面确实取不到（loaded 后仍无 art），才把通用封面作为最后兜底。
+        if loaded, info.art == nil {
+            keys.append("kg-list:\(playlist.id)")
+        }
         return keys
     }
 
@@ -2121,8 +2127,9 @@ private struct PlaylistFirstCover: View {
                     }
                 }
                 // 最新一首封面实在取不到时，才把歌单通用封面挂到 list 兜底键上，
-                // 供 CoverImage 兜底链命中；正常路径仍优先显示最新一首的专辑图。
-                if let fb = fallbackURL {
+                // 供 CoverImage 兜底链命中；正常路径仍优先显示最新一首的专辑图，
+                // 也不要把通用封面提前登记到该键上污染首帧。
+                if newInfo.art == nil, let fb = fallbackURL {
                     CoverResolver.shared.register(fb, for: "kg-list:\(playlist.id)")
                 }
                 // 🔴 2026-11-26：notify 触发 refreshToken 变化时旧 task 会被取消，
