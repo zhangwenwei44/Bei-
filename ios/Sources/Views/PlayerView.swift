@@ -3364,6 +3364,12 @@ struct KugouLyricsPage: View {
     @State private var chromeHidden = false
     /// 歌词页是否叠歌手写真（默认关 = 酷狗的模糊纯色背景）；只在本页生效，不影响其它主题。
     @State private var showPhoto = false
+    /// 当前播放主题（与主播放页同一个 AppStorage 值）。
+    @AppStorage("aurora.playerPageTheme") private var playerPageTheme: PlayerPageTheme = .immersiveCover
+    /// 写真主题的歌词页默认保留歌手写真背景；其它主题可由右上角按钮手动切换。
+    private var photoBackdrop: Bool {
+        playerPageTheme == .artistPhoto || showPhoto
+    }
     /// 🔴 第二十三轮：歌词页所有弹出页（分享 + 更多面板的二级页）共用同一个 sheet(item:)。
     @State private var activeSheet: PlayerMoreSheet?
     /// 🔴 2026-11-21：音质/音源改走 overlay（消除 sheet 灰白底），从 sheet 里过滤掉。
@@ -3513,7 +3519,7 @@ struct KugouLyricsPage: View {
                     .frame(width: size.width, height: size.height)
                     .clipped()
             }
-            if showPhoto {
+            if photoBackdrop {
                 ArtistPhotoBackdrop(artist: store.current?.artist ?? "",
                                     title: store.current?.title ?? "",
                                     hash: store.current?.kugouHash ?? "")
