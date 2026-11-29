@@ -46,6 +46,7 @@ struct SongListView: View {
                             SongRow(song: song,
                                     isCurrent: store.current?.id == song.id,
                                     isPlaying: store.isPlaying,
+                                    rowToken: song.id,
                                     onPlay: { play(song) })
                                 .equatable()
                                 .songMenu(song)
@@ -184,6 +185,12 @@ struct PlaylistDetailView: View {
                                         isCurrent: store.current?.id == song.id,
                                         isPlaying: store.isPlaying,
                                         artistFontSize: 11,
+                                        // 🔴 2026-11-29：显式 rowToken 让 .equatable() 真正生效。
+                                        //    之前每行都传 onPlay 却没传 token → 等式比较一律返回 false，
+                                        //    播放器状态一刷新，整张大歌单所有可见行（封面/跑马灯/菜单）
+                                        //    全部重建，长列表滑动掉帧。token 编码了闭包捕获的
+                                        //    多选开关/选中态/排序方式，任一变化才重建该行。
+                                        rowToken: "\(song.id)|\(isSelecting ? 1 : 0)|\(selected ? 1 : 0)|\(sortMode.rawValue)|\(displaySongs.count)",
                                         onPlay: {
                                             if isSelecting {
                                                 if selected { selectedIDs.remove(song.id) } else { selectedIDs.insert(song.id) }
@@ -591,6 +598,7 @@ struct AlbumDetailView: View {
                                 SongRow(song: song,
                                         isCurrent: store.current?.id == song.id,
                                         isPlaying: store.isPlaying,
+                                        rowToken: "\(song.id)|\(isSelecting ? 1 : 0)|\(selected ? 1 : 0)|\(sortMode.rawValue)|\(displaySongs.count)",
                                         onPlay: {
                                             if isSelecting {
                                                 if selected { selectedIDs.remove(song.id) } else { selectedIDs.insert(song.id) }

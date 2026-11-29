@@ -49,7 +49,10 @@ enum HeroBrightness {
         let sorted = values.sorted()
         let median = sorted[sorted.count / 2]
         // 均值够亮 或 中位数很亮（少量深色文字不该把整张白图判成深色）。
-        return mean >= 0.66 || median >= 0.78
+        // 🔴 2026-11-29：暖色浅封面（米黄/桃粉/暖橙天空）感知亮度偏低，旧阈值会把
+        //    浅色图误判成深色 → 顶栏白字糊在浅图上。放宽均值/中位数门槛，深色图两种
+        //    指标都低仍不会误判。
+        return mean >= 0.60 || median >= 0.72
     }
 
     /// 🔴 2026-11-25(三)：直接截 UIKit 大图浮层来判亮度 —— 不依赖 CoverImage 的
