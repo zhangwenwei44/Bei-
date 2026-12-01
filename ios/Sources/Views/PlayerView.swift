@@ -719,20 +719,15 @@ struct PlayerView: View {
     private func neteaseBody(in contentHeight: CGFloat,
                              win: (size: CGSize, safeTop: CGFloat, safeBottom: CGFloat),
                              screen: CGRect) -> some View {
-        let discD = min(win.size.width * 0.74, 300)
+        let discD = min(win.size.width * 0.82, 340)
         let song = store.current
         let fav = song.map { LibraryStore.shared.isFavorite($0) } ?? false
         return ZStack {
-            // 🔴 v3.0.42：背景随封面取色变化（不再固定灰蓝）。
-            ZStack {
-                Color.black
-                LinearGradient(colors: [store.currentPalette.main.opacity(0.55),
-                                        store.currentPalette.dark.opacity(0.92),
-                                        store.currentPalette.near],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.6), value: store.currentPalette)
+            // 🔴 v3.0.44：背景取单一封面暗色（不再双色渐变、去掉底部另一种颜色）。
+            store.currentPalette.dark
+                .saturation(0.55)
+                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 0.6), value: store.currentPalette)
             VStack(spacing: 0) {
                 // 顶栏：收起 / 标题 / 更多
                 HStack {
@@ -760,30 +755,41 @@ struct PlayerView: View {
                 // 黑胶 + 唱针
                 ZStack(alignment: .top) {
                     Circle()
-                        .fill(Color.white.opacity(0.05))
-                        .frame(width: discD * 1.14, height: discD * 1.14)
+                        .stroke(Color.white.opacity(0.07), lineWidth: discD * 0.012)
+                        .frame(width: discD * 1.08, height: discD * 1.08)
                     neteaseDisc(discD)
-                    // 🔴 v3.0.42：唱针整体绕支点旋转，唱头始终连在臂末端（不再脱节）。
-                    ZStack(alignment: .top) {
-                        VStack(spacing: 0) {
-                            Capsule().fill(Color.white.opacity(0.92))
-                                .frame(width: 5, height: discD * 0.40)
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Color.white.opacity(0.92))
-                                .frame(width: 12, height: 26)
-                                .offset(x: 3)
+                    // 🔴 v3.0.43：弯臂唱针（贝塞尔弧臂 + 末端唱头盒 + 灰环支点），绕支点落针/抬针。
+                    GeometryReader { g in
+                        let w = g.size.width, h = g.size.height
+                        let pivot = CGPoint(x: w * 0.5, y: h * 0.02)
+                        let head = CGPoint(x: w * 0.74, y: h * 0.60)
+                        ZStack {
+                            Path { p in
+                                p.move(to: pivot)
+                                p.addQuadCurve(to: head,
+                                               control: CGPoint(x: w * 0.82, y: h * 0.26))
+                            }
+                            .stroke(Color.white.opacity(0.9),
+                                    style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(Color.white.opacity(0.95))
+                                .frame(width: 10, height: 22)
+                                .rotationEffect(.degrees(24))
+                                .position(x: head.x, y: head.y + 8)
+                            Circle().fill(Color(white: 0.28))
+                                .frame(width: 20, height: 20).position(pivot)
+                            Circle().fill(Color.white.opacity(0.92))
+                                .frame(width: 8, height: 8).position(pivot)
                         }
-                        .rotationEffect(.degrees(store.isPlaying ? 18 : 8), anchor: .top)
-                        .offset(y: 7)
-                        .animation(.easeInOut(duration: 0.5), value: store.isPlaying)
-                        Circle().fill(Color.white.opacity(0.95))
-                            .frame(width: 16, height: 16)
                     }
-                    .offset(x: discD * 0.06, y: -discD * 0.14)
+                    .frame(width: discD * 0.62, height: discD * 0.72)
+                    .rotationEffect(.degrees(store.isPlaying ? 15 : 2), anchor: .top)
+                    .offset(x: discD * 0.10, y: -discD * 0.03)
+                    .animation(.easeInOut(duration: 0.5), value: store.isPlaying)
                     .allowsHitTesting(false)
                 }
                 .frame(height: discD * 1.22)
-                .padding(.top, 12)
+                .padding(.top, 34)
 
                 Spacer(minLength: 6)
 
