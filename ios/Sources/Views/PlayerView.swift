@@ -773,9 +773,9 @@ struct PlayerView: View {
                                 .frame(width: 12, height: 26)
                                 .offset(x: 3)
                         }
-                        .rotationEffect(.degrees(spinning ? 18 : 8), anchor: .top)
+                        .rotationEffect(.degrees(store.isPlaying ? 18 : 8), anchor: .top)
                         .offset(y: 7)
-                        .animation(.easeInOut(duration: 0.5), value: spinning)
+                        .animation(.easeInOut(duration: 0.5), value: store.isPlaying)
                         Circle().fill(Color.white.opacity(0.95))
                             .frame(width: 16, height: 16)
                     }
