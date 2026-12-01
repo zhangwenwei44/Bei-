@@ -443,11 +443,24 @@ struct DiscoverView: View {
             .padding(.vertical, 4)
         }
         // 榜单卡片封面取首曲专辑图 → 先把这 3 个榜的前 3 首预览拉回来。
+        // 🔴 v3.0.36：不再依赖 feed.topLists 是否已加载（缺失就合成榜单条目），
+        //    预览为空时下次视图刷新还会重试（loadRankPreviews 不再缓存空结果）。
         .task(id: feed.topLists.map(\.id)) {
-            let pls = ["35811", "6666", "33166"].compactMap { rid in
+            let pls = ["35811", "6666", "33166"].map { rid in
                 feed.topLists.first { $0.kugouRankID == rid }
+                    ?? Playlist(id: "kg-rank:\(rid)", name: "榜单\(rid)", coverURL: nil,
+                                trackCount: 0, creatorName: "酷狗音乐", source: .kugou,
+                                kugouRankID: rid)
             }
-            await loadRankPreviews(for: pls)
+            // 冷启动网络未就绪时首轮常失败 → 最多重试 3 轮，拿到封面就停。
+            for attempt in 0..<3 {
+                await loadRankPreviews(for: pls)
+                let ready = ["35811", "6666", "33166"].allSatisfy {
+                    !(rankPreviewSongs[$0] ?? []).isEmpty
+                }
+                if ready || Task.isCancelled { break }
+                try? await Task.sleep(nanoseconds: UInt64(2 + attempt) * 1_000_000_000)
+            }
         }
     }
 
@@ -459,13 +472,14 @@ struct DiscoverView: View {
                         trackCount: 0, creatorName: "酷狗音乐", source: .kugou,
                         kugouRankID: rankID)
         // 🔴 v3.0.35：封面改用该榜第一首歌的专辑图（榜单自带封面是纯色文字块）。
+        // 🔴 v3.0.36：首曲预览还没回来时退回榜单自身封面，避免一直纯色渐变。
         let first = rankPreviewSongs[rankID]?.first
         NavigationLink {
             PlaylistDetailView(playlist: pl)
         } label: {
             topEntryCard(title: title, subtitle: subtitle, gradient: gradient,
-                         coverURL: first?.artworkURL,
-                         fallbackKeys: first?.coverFallbackKeys ?? [])
+                         coverURL: first?.artworkURL ?? pl.coverURL,
+                         fallbackKeys: first?.coverFallbackKeys ?? [pl.id])
         }
         .buttonStyle(.plain)
         .overlay(alignment: .bottomTrailing) {
@@ -508,29 +522,31 @@ struct DiscoverView: View {
     private func topEntryCard(title: String, subtitle: String, gradient: [Color],
                               coverURL: URL? = nil, fallbackKeys: [String] = []) -> some View {
         ZStack(alignment: .bottomLeading) {
-            if let coverURL {
+            // 🔴 v3.0.36：卡片改小（132×164）；没有直连地址但有 fallbackKeys 时
+            //    也走 CoverImage（按歌曲 hash/专辑 id 联网反查封面）。
+            if coverURL != nil || !fallbackKeys.isEmpty {
                 CoverImage(url: coverURL, fallbackKeys: fallbackKeys, seed: title,
-                           size: 150, corner: 0, displayWidth: 150, displayHeight: 186)
+                           size: 132, corner: 0, displayWidth: 132, displayHeight: 164)
                 LinearGradient(colors: [Color.black.opacity(0.05), Color.black.opacity(0.55)],
                                startPoint: .center, endPoint: .bottom)
             } else {
                 LinearGradient(colors: gradient,
                                startPoint: .topLeading, endPoint: .bottomTrailing)
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.system(size: 11))
+                    .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.8))
                     .lineLimit(1)
             }
-            .padding(12)
-            .padding(.trailing, 44)
+            .padding(10)
+            .padding(.trailing, 40)
         }
-        .frame(width: 150, height: 186)
+        .frame(width: 132, height: 164)
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 
@@ -922,7 +938,7 @@ struct DiscoverView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
                         ForEach(recent) { song in
-                            slideSongCard(song, queue: recent, size: 108, sourceName: "最近播放")
+                            slideSongCard(song, queue: recent, size: 120, sourceName: "最近播放")
                         }
                     }
                     .padding(.horizontal, 16)
@@ -960,7 +976,7 @@ struct DiscoverView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
                         ForEach(newSongs) { song in
-                            slideSongCard(song, queue: newSongs, size: 108, sourceName: "新歌推荐")
+                            slideSongCard(song, queue: newSongs, size: 120, sourceName: "新歌推荐")
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1045,7 +1061,7 @@ struct DiscoverView: View {
                 CoverImage(url: playlist.coverURL,
                            fallbackKeys: [playlist.id],
                            seed: playlist.name,
-                           size: 108,
+                           size: 120,
                            corner: 5)
                 Text(playlist.name)
                     .font(.system(size: 13, weight: .medium))
@@ -1056,7 +1072,7 @@ struct DiscoverView: View {
                     .foregroundStyle(AppStyle.tertiaryText)
                     .lineLimit(1)
             }
-            .frame(width: 108)
+            .frame(width: 120)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1247,7 +1263,7 @@ struct DiscoverView: View {
                 CoverImage(url: first?.artworkURL ?? playlist.coverURL,
                            fallbackKeys: first?.coverFallbackKeys ?? [],
                            seed: first.map { "\($0.artist)-\($0.title)" } ?? displayName,
-                           size: 108, corner: 5)
+                           size: 120, corner: 5)
                 Text(displayName)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(AppStyle.primaryText)
@@ -1257,7 +1273,7 @@ struct DiscoverView: View {
                     .foregroundStyle(AppStyle.tertiaryText)
                     .lineLimit(1)
             }
-            .frame(width: 108)
+            .frame(width: 120)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1293,7 +1309,7 @@ struct DiscoverView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
                         ForEach(songs) { song in
-                            slideSongCard(song, queue: songs, size: 108, sourceName: title)
+                            slideSongCard(song, queue: songs, size: 120, sourceName: title)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1362,7 +1378,9 @@ struct DiscoverView: View {
                                size: 124, corner: 5)
                         .frame(width: 124, height: 124)
                 }
-                .frame(width: 178, height: 124)
+                // 🔴 v3.0.36：frame 显式 leading 对齐——之前默认居中把封面+唱片
+                //    整体往右垫了 27pt，看起来没贴左。
+                .frame(width: 178, height: 124, alignment: .leading)
 
                 // 🔴 v3.0.33：歌名 / 歌手 / 标签整体右对齐。
                 VStack(alignment: .trailing, spacing: 5) {
@@ -1521,7 +1539,7 @@ struct DiscoverView: View {
     // （封面 + 歌名 + 歌手，点卡即播；「更多」进入完整列表）。原来 2 张大卡 + 小榜卡叠加的设计一并移除。
     private var bigCardsGrid: some View {
         VStack(alignment: .leading, spacing: 0) {
-            horizontalSongSection(title: "每日推荐", playlistID: "local-daily", songs: dailySongs)
+            // 🔴 v3.0.36：小卡片「每日推荐」移除（顶部大卡片已有每日推荐入口）。
             horizontalSongSection(title: "猜你喜欢", playlistID: "local-guess", songs: guessSongs)
         }
     }
@@ -1870,7 +1888,8 @@ struct DiscoverView: View {
     /// 拉指定榜单的前 3 首做预览（并发 4，缺的才拉）。
     /// 榜单 Tab 拉全部；推荐页的「榜单推荐」只拉那 4 个，避免多打无用请求。
     private func loadRankPreviews(for lists: [Playlist]) async {
-        let missing = lists.filter { rankPreviewSongs[$0.kugouRankID ?? ""] == nil }
+        // 🔴 v3.0.36：空结果也算缺失（冷启动首轮失败不再被永久缓存成空数组）。
+        let missing = lists.filter { (rankPreviewSongs[$0.kugouRankID ?? ""] ?? []).isEmpty }
         guard !missing.isEmpty else { return }
         let client = KugouClient.shared
         typealias Hit = (String, [Song])
@@ -1897,11 +1916,13 @@ struct DiscoverView: View {
             }
         }
         guard !hits.isEmpty else { return }
-        var updated = rankPreviewSongs
-        for (rankID, songs) in hits where updated[rankID] == nil {
-            updated[rankID] = songs
+        // 🔴 v3.0.36：逐 key 合并写回（不再整表拷贝——顶部大卡与榜单推荐两条
+        //    并发预览链路会互相把对方刚写好的结果覆盖掉）；空结果不缓存。
+        for (rankID, songs) in hits where !songs.isEmpty {
+            if (rankPreviewSongs[rankID] ?? []).isEmpty {
+                rankPreviewSongs[rankID] = songs
+            }
         }
-        rankPreviewSongs = updated
         Log.info("榜单", "预览拉取 \(hits.count) 个榜单")
     }
 
@@ -3003,10 +3024,13 @@ private struct VinylDisc: View {
     var body: some View {
         ZStack {
             groovesLayer
+            // 🔴 v3.0.36：中心封面按 124pt 规格解码（372px），显示仍为小圆——
+            //    之前按 39pt 解码只有 117px，3x 屏上发糊。
             CoverImage(url: coverURL,
                        fallbackKeys: fallbackKeys,
                        seed: seed,
-                       size: size * 0.36, corner: 0)
+                       size: 124, corner: 0,
+                       displayWidth: size * 0.36, displayHeight: size * 0.36)
                 .frame(width: size * 0.36, height: size * 0.36)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
@@ -3035,6 +3059,16 @@ private struct VinylDisc: View {
                     .stroke(Color.white.opacity(0.07), lineWidth: 1)
                     .frame(width: size * fraction, height: size * fraction)
             }
+            // 🔴 v3.0.36：同心圆是完全对称的，转起来肉眼看不出在动——
+            //    加两段不对称的高光弧随唱片一起转，播放时转动清晰可见。
+            Circle()
+                .trim(from: 0.06, to: 0.2)
+                .stroke(Color.white.opacity(0.16), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .frame(width: size * 0.9, height: size * 0.9)
+            Circle()
+                .trim(from: 0.52, to: 0.62)
+                .stroke(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .frame(width: size * 0.58, height: size * 0.58)
             Circle().fill(Color(white: 0.16)).frame(width: size * 0.36, height: size * 0.36)
         }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
