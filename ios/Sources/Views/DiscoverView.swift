@@ -1334,37 +1334,50 @@ struct DiscoverView: View {
 
     /// 抖音热歌大卡片（与专辑/榜单详情卡同款视觉）。
     private func douyinCard(songs: [Song]) -> some View {
-        let first = songs.first
-        let spinning = store.isPlaying && songs.contains(where: { $0.id == store.current?.id })
+        // 播放本列表歌曲时封面/唱片跟随当前播放歌；未播放或播别的歌时显第一首。
+        let currentInList = store.current.flatMap { cur in songs.first(where: { $0.id == cur.id }) }
+        let displaySong = currentInList ?? songs.first
+        let spinning = store.isPlaying && currentInList != nil
+        let metaParts: [String] = {
+            guard let s = displaySong else { return [] }
+            return s.tags + [s.source.title]
+        }()
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                // 🔴 v3.0.30：封面右侧露出半屏黑胶唱片；播放本列表歌曲时唱片转动。
+                // 🔴 v3.0.31：封面左移一点；唱片中心也嵌歌曲封面。
                 ZStack(alignment: .leading) {
-                    VinylDisc(size: 128, isSpinning: spinning)
-                        .offset(x: 36)
-                    CoverImage(url: first?.artworkURL,
-                               fallbackKeys: first?.coverFallbackKeys ?? [],
-                               seed: first.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
-                               size: 128, corner: 10)
+                    VinylDisc(size: 128, isSpinning: spinning,
+                              coverURL: displaySong?.artworkURL,
+                              fallbackKeys: displaySong?.coverFallbackKeys ?? [],
+                              seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot")
+                        .offset(x: 32)
+                    CoverImage(url: displaySong?.artworkURL,
+                               fallbackKeys: displaySong?.coverFallbackKeys ?? [],
+                               seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
+                               size: 128, corner: 5)
                         .frame(width: 128, height: 128)
+                        .offset(x: -4)
                 }
-                .frame(width: 164, height: 128)
+                .frame(width: 156, height: 128)
 
                 VStack(alignment: .leading, spacing: 5) {
-                    // 🔴 v3.0.30：标题改首歌名，副标题改首歌手。
-                    Text(first?.cleanTitle ?? "抖音热歌推荐")
+                    Text(displaySong?.cleanTitle ?? "抖音热歌推荐")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(AppStyle.primaryText)
                         .lineLimit(1)
-                    if let artist = first?.artist, !artist.isEmpty {
+                    if let artist = displaySong?.artist, !artist.isEmpty {
                         Text(artist)
                             .font(.system(size: 13))
                             .foregroundStyle(AppStyle.secondaryText)
                             .lineLimit(1)
                     }
-                    Text("每日更新 · 短视频热歌榜")
-                        .font(.system(size: 12))
-                        .foregroundStyle(AppStyle.tertiaryText)
+                    // 🔴 v3.0.31：原「每日更新·短视频热歌榜」改为歌曲标签（VIP/格式）+ 音源。
+                    if !metaParts.isEmpty {
+                        Text(metaParts.joined(separator: " · "))
+                            .font(.system(size: 12))
+                            .foregroundStyle(AppStyle.tertiaryText)
+                            .lineLimit(1)
+                    }
                     Spacer(minLength: 12)
                     // 🔴 v3.0.30：播放键从右上角挪到标题区下方（右对齐）。
                     HStack {
@@ -1413,7 +1426,7 @@ struct DiscoverView: View {
             }
         }
         .padding(16)
-        .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func douyinTagPill(_ text: String) -> some View {
@@ -3033,9 +3046,13 @@ private struct SourceStatusBadge: View {
 
 /// 🔴 v3.0.30：抖音卡片封面右侧的半屏黑胶唱片。
 /// 播放本列表歌曲时由 TimelineView 驱动匀速转动（24 秒一圈）；暂停/非本列表歌曲时静止。
+/// 🔴 v3.0.31：唱片中心标签也嵌入当前歌曲封面。
 private struct VinylDisc: View {
     let size: CGFloat
     let isSpinning: Bool
+    let coverURL: URL?
+    let fallbackKeys: [String]
+    let seed: String
 
     var body: some View {
         Group {
@@ -3061,7 +3078,11 @@ private struct VinylDisc: View {
                     .frame(width: size * fraction, height: size * fraction)
             }
             Circle().fill(Color(white: 0.16)).frame(width: size * 0.28, height: size * 0.28)
-            Circle().fill(AppStyle.accent.opacity(0.85)).frame(width: size * 0.1, height: size * 0.1)
+            CoverImage(url: coverURL,
+                       fallbackKeys: fallbackKeys,
+                       seed: seed,
+                       size: size * 0.28, corner: size * 0.05)
+                .frame(width: size * 0.28, height: size * 0.28)
         }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
     }
