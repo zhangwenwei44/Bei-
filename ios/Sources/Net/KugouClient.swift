@@ -807,6 +807,26 @@ final class KugouClient {
         return result
     }
 
+    /// 🔴 v3.0.28：抖音热歌推荐 —— 酷狗「短视频热歌榜」（rankid=52144，每日更新）。
+    /// 与新歌榜同一套 `/rank/info` JSON 接口，一次请求拿真实榜单前若干首，自带封面。
+    func douyinRecommendations(limit: Int = 28) async -> [Song] {
+        guard let json = try? await getJSON(path: "/rank/info",
+                                           host: "https://m.kugou.com",
+                                           params: ["rankid": "52144",
+                                                    "page": "1",
+                                                    "json": "true"],
+                                           headers: [:]),
+              let songs = json["songs"] as? [String: Any],
+              let list = songs["list"] as? [[String: Any]] else {
+            Log.warn("榜单", "短视频热歌榜 52144 请求失败或结构变化")
+            return []
+        }
+        let result = Array(list.compactMap { Song(kugouJSON: $0) }.prefix(limit))
+        Log.info("榜单", "短视频热歌榜 52144 返回 \(list.count) 条 -> \(result.count) 首，"
+                 + "带封面 \(result.filter { $0.artworkURL != nil }.count) 首")
+        return result
+    }
+
     // MARK: - 推荐歌单
 
     /// 网络歌单推荐。走 m.kugou.com/plist/index?json=true，

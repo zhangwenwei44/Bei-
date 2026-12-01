@@ -139,16 +139,12 @@ struct UpdateView: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LinearGradient(colors: [AppStyle.accent, AppStyle.like],
-                                         startPoint: .topLeading,
-                                         endPoint: .bottomTrailing))
-                Image(systemName: "music.note")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(AppStyle.onAccent)
-            }
-            .frame(width: 62, height: 62)
+            // 🔴 v3.0.28：顶部图标改用 App 真实图标（与主屏桌面图标一致），不再用渐变音符占位。
+            Image("AppIconImage")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 62, height: 62)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Aurora Music")

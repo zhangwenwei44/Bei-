@@ -82,6 +82,8 @@ struct DiscoverView: View {
     @State private var newSongs: [Song] = []
     /// 🔴 2026-11-11：新歌推荐独立加载，防重入（下拉刷新与首屏 task 可能同时发起）。
     @State private var isLoadingNewSongs = false
+    /// 🔴 v3.0.28：「抖音热歌推荐」板块数据（短视频热歌榜 52144）。
+    @State private var douyinSongs: [Song] = []
     /// 🔴 v2.9.6：「至臻音质」主题歌单的歌曲（供「歌单推荐」大卡使用）
     @State private var hallSongs: [Song] = []
 
@@ -108,6 +110,7 @@ struct DiscoverView: View {
         _classicSongs = State(initialValue: cached?.classicSongs ?? [])
         _djSongs = State(initialValue: cached?.djSongs ?? [])
         _newSongs = State(initialValue: cached?.newSongs ?? [])
+        _douyinSongs = State(initialValue: cached?.douyinSongs ?? [])
         _hallSongs = State(initialValue: cached?.hallSongs ?? [])
     }
 
@@ -885,6 +888,8 @@ struct DiscoverView: View {
             recentlyPlayedSection
             // 🔴 v2.9.12：新歌推荐上移到「每日推荐 / 猜你喜欢」（bigCardsGrid）之上
             newSongSection
+            // 🔴 v3.0.28：新歌推荐下面新增「抖音热歌推荐」板块（短视频热歌榜）。
+            douyinSection
             // 🔴 v2.9.7(二)：用户要求「新歌推荐」下面加回「经典推荐」，
             // 经典推荐下面再加「DJ推荐」，然后才接「歌单推荐」→「专辑推荐」→「榜单推荐」。
             bigCardsGrid
@@ -1297,6 +1302,11 @@ struct DiscoverView: View {
 
     private var djSection: some View {
         horizontalSongSection(title: "DJ推荐", playlistID: "local-dj", songs: djSongs)
+    }
+
+    /// 🔴 v3.0.28：抖音热歌推荐 —— 酷狗短视频热歌榜（52144），与新歌推荐同款横滑卡片。
+    private var douyinSection: some View {
+        horizontalSongSection(title: "抖音热歌推荐", playlistID: "local-douyin", songs: douyinSongs)
     }
 
     // MARK: 大卡横排（每日推荐 + 猜你喜欢）+ 精选榜单每2张小卡叠加
@@ -1908,6 +1918,18 @@ struct DiscoverView: View {
         Log.info("发现页", "新歌推荐 \(trimmed.count) 首（酷狗新歌榜 74534 真实数据）")
     }
 
+    /// 🔴 v3.0.28：抖音热歌推荐 —— 优先酷狗短视频热歌榜（52144）；
+    ///    榜单接口偶发失败时回退关键词搜索「抖音热歌」兜底，避免板块一直挂骨架。
+    private func loadDouyinSongs() async -> [Song] {
+        var picked = await KugouClient.shared.douyinRecommendations(limit: 28)
+        if picked.isEmpty {
+            picked = (try? await KugouClient.shared.searchSongs(keyword: "抖音热歌 热门", limit: 28)) ?? []
+        }
+        let trimmed = Array(picked.prefix(picked.count / 4 * 4))
+        Log.info("发现页", "抖音热歌推荐 \(trimmed.count) 首")
+        return trimmed
+    }
+
     private func load(force: Bool = false) async {
         guard !isLoading else { return }
         // 🔴 2026-11-13：每日推荐按「自然日」与酷狗同步，跨天自动重拉一次，
@@ -1927,6 +1949,7 @@ struct DiscoverView: View {
         //    否则两栏同时拉取、后写的那份没法做去重，会出现一模一样的歌。
         if force {
             Task { await loadNewSongs(force: true) }
+            Task { douyinSongs = await loadDouyinSongs() }
         }
         // 🔴 2026-11-13：把「每日推荐 / 猜你喜欢」提到榜单之前。
         //    topLists() 冷启动要 3 次退避重试（最多 1.8s）甚至卡更久，
@@ -1970,9 +1993,11 @@ struct DiscoverView: View {
         // 各要翻 4 页搜索接口，串行太慢 → 并发拉取。
         async let classicTask = loadClassicSongs()
         async let djTask = loadDJSongs()
-        let (loadedClassic, loadedDJ) = await (classicTask, djTask)
+        async let douyinTask = loadDouyinSongs()
+        let (loadedClassic, loadedDJ, loadedDouyin) = await (classicTask, djTask, douyinTask)
         if classicSongs.isEmpty { classicSongs = loadedClassic }
         if djSongs.isEmpty { djSongs = loadedDJ }
+        if douyinSongs.isEmpty { douyinSongs = loadedDouyin }
         // 🔴 2026-11-11：新歌推荐已拆到 `loadNewSongs()`，由视图 .task 与 load() **并发**发起，
         //    不再压在这条串行链末尾（详见该方法注释）。这里保持原样，别再搬回来。
         // 🔴 v2.9.6：「至臻音质」主题歌单（供「歌单推荐」大卡用）
@@ -2021,6 +2046,7 @@ struct DiscoverView: View {
                                     classicSongs: classicSongs,
                                     djSongs: djSongs,
                                     newSongs: newSongs,
+                                    douyinSongs: douyinSongs,
                                     hallSongs: hallSongs,
                                     savedAt: Date().timeIntervalSince1970)
         DiscoverFeedCache.shared.save(snap)

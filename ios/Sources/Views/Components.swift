@@ -714,15 +714,22 @@ struct CoverImage: View {
         url ?? resolved ?? CoverResolver.shared.firstAvailable(fallbackKeys)
     }
 
-    private func cachedImageCandidates() -> [URL] {
+    /// 首选地址（原 URL / resolve 回填 / 登记表命中），不做尺寸变体展开。
+    private func baseCandidates() -> [URL] {
         var base: [URL] = []
         if let url { base.append(url) }
         if let resolved { base.append(resolved) }
         if let viaKey = CoverResolver.shared.firstAvailable(fallbackKeys) { base.append(viaKey) }
+        return base
+    }
+
+    /// 尺寸目录段变体（/100/ ↔ /300/ 等）。只在首选地址都没命中缓存时才展开，
+    /// 避免每个可见行 body 都做十几轮字符串替换（大歌单滑动主线程开销之一）。
+    private func variantCandidates() -> [URL] {
         let sizes = ["/90/", "/100/", "/120/", "/150/", "/200/", "/240/",
                      "/300/", "/400/", "/480/", "/500/", "/800/", "/1200/"]
         var variants: [URL] = []
-        for u in base {
+        for u in baseCandidates() {
             let raw = u.absoluteString
             for token in sizes where raw.contains(token) {
                 for alt in sizes where alt != token {
@@ -733,16 +740,24 @@ struct CoverImage: View {
                 break
             }
         }
-        return base + variants
+        return variants
+    }
+
+    private static func cacheHit(_ url: URL, maxPixelSize: CGFloat) -> UIImage? {
+        if let hit = CoverLoader.cachedHiRes(url, maxPixelSize: maxPixelSize) { return hit }
+        return CoverCache.shared.image(for: url)
     }
 
     /// 🔴 2026-11-29：所有封面都先查共享内存/磁盘缓存同步顶上，避免每次切回推荐页
     ///    `.task` 重启把 @State 清空、先过一帧占位再等异步加载造成的「闪一下」。
+    /// 🔴 v3.0.28：先查首选地址，未命中再展开尺寸变体；命中首选就不做变体字符串替换。
     private var cachedCover: UIImage? {
         let maxPixel = min(size * 3, 1200)
-        for u in cachedImageCandidates() {
-            if let hit = CoverLoader.cachedHiRes(u, maxPixelSize: maxPixel) { return hit }
-            if let hit = CoverCache.shared.image(for: u) { return hit }
+        for u in baseCandidates() {
+            if let hit = Self.cacheHit(u, maxPixelSize: maxPixel) { return hit }
+        }
+        for u in variantCandidates() {
+            if let hit = Self.cacheHit(u, maxPixelSize: maxPixel) { return hit }
         }
         return nil
     }

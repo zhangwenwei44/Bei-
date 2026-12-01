@@ -23,6 +23,8 @@ struct DiscoverSnapshot: Codable {
     var classicSongs: [Song]
     var djSongs: [Song]
     var newSongs: [Song]
+    /// 🔴 v3.0.28：抖音热歌推荐；可选以兼容旧版本快照（缺字段解码为 nil）。
+    var douyinSongs: [Song]?
     var hallSongs: [Song]
     var savedAt: TimeInterval
 }
