@@ -1414,7 +1414,8 @@ struct DiscoverView: View {
                     CoverImage(url: displaySong?.artworkURL,
                                fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                                seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
-                               size: 200, corner: 5, hiRes: true)
+                               size: 200, corner: 5,
+                               displayWidth: 124, displayHeight: 124, hiRes: true)
                         .frame(width: 124, height: 124)
                 }
                 .frame(width: 190, height: 124, alignment: .leading)

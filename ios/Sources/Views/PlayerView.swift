@@ -723,10 +723,16 @@ struct PlayerView: View {
         let song = store.current
         let fav = song.map { LibraryStore.shared.isFavorite($0) } ?? false
         return ZStack {
-            LinearGradient(colors: [Color(red: 0.24, green: 0.28, blue: 0.33),
-                                    Color(red: 0.17, green: 0.20, blue: 0.24)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+            // 🔴 v3.0.42：背景随封面取色变化（不再固定灰蓝）。
+            ZStack {
+                Color.black
+                LinearGradient(colors: [store.currentPalette.main.opacity(0.55),
+                                        store.currentPalette.dark.opacity(0.92),
+                                        store.currentPalette.near],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.6), value: store.currentPalette)
             VStack(spacing: 0) {
                 // 顶栏：收起 / 标题 / 更多
                 HStack {
@@ -757,21 +763,23 @@ struct PlayerView: View {
                         .fill(Color.white.opacity(0.05))
                         .frame(width: discD * 1.14, height: discD * 1.14)
                     neteaseDisc(discD)
-                    // 唱针：支点 + 斜臂 + 唱头
+                    // 🔴 v3.0.42：唱针整体绕支点旋转，唱头始终连在臂末端（不再脱节）。
                     ZStack(alignment: .top) {
-                        Circle().fill(Color.white.opacity(0.9))
-                            .frame(width: 14, height: 14)
-                        Capsule().fill(Color.white.opacity(0.9))
-                            .frame(width: 5, height: discD * 0.42)
-                            .rotationEffect(.degrees(24), anchor: .top)
-                            .offset(y: 6)
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color.white.opacity(0.9))
-                            .frame(width: 12, height: 26)
-                            .rotationEffect(.degrees(24))
-                            .offset(x: discD * 0.16, y: discD * 0.40)
+                        VStack(spacing: 0) {
+                            Capsule().fill(Color.white.opacity(0.92))
+                                .frame(width: 5, height: discD * 0.40)
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color.white.opacity(0.92))
+                                .frame(width: 12, height: 26)
+                                .offset(x: 3)
+                        }
+                        .rotationEffect(.degrees(spinning ? 18 : 8), anchor: .top)
+                        .offset(y: 7)
+                        .animation(.easeInOut(duration: 0.5), value: spinning)
+                        Circle().fill(Color.white.opacity(0.95))
+                            .frame(width: 16, height: 16)
                     }
-                    .offset(x: discD * 0.10, y: -discD * 0.16)
+                    .offset(x: discD * 0.06, y: -discD * 0.14)
                     .allowsHitTesting(false)
                 }
                 .frame(height: discD * 1.22)

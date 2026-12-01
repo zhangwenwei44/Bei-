@@ -2360,7 +2360,8 @@ struct MarqueeText: View {
         MarqueeUILabel(text: text,
                        font: uiFont,
                        color: UIColor(color),
-                       colorScheme: colorScheme)
+                       colorScheme: colorScheme,
+                       rightAlign: alignment == .trailing)
             .frame(height: uiFont.lineHeight + 1)
             .frame(maxWidth: .infinity, alignment: alignment)
     }
@@ -2372,11 +2373,13 @@ private struct MarqueeUILabel: UIViewRepresentable {
     let color: UIColor
     /// 仅用于深浅色切换时让 SwiftUI 重新调用 updateUIView 刷新文字色。
     let colorScheme: ColorScheme
+    /// 🔴 v3.0.42：短文本不滚动时右对齐（榜单大卡标题用）。
+    var rightAlign: Bool = false
 
     func makeUIView(context: Context) -> MarqueeLabelView { MarqueeLabelView() }
 
     func updateUIView(_ uiView: MarqueeLabelView, context: Context) {
-        uiView.configure(text: text, font: font, color: color)
+        uiView.configure(text: text, font: font, color: color, rightAlign: rightAlign)
     }
 
     static func dismantleUIView(_ uiView: MarqueeLabelView, coordinator: Void) {
@@ -2392,6 +2395,8 @@ private final class MarqueeLabelView: UIView {
     private let label = UILabel()
     private let trailing = UILabel()
     private var currentText = ""
+    /// 🔴 v3.0.42：短文本不滚动时是否右对齐。
+    private var rightAlignWhenIdle = false
     private var scrolling = false
     /// 实测文字自然宽度 / 容器宽度。
     private var naturalWidth: CGFloat = 0
@@ -2433,11 +2438,15 @@ private final class MarqueeLabelView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(text: String, font: UIFont, color: UIColor) {
+    func configure(text: String, font: UIFont, color: UIColor, rightAlign: Bool = false) {
         label.font = font
         label.textColor = color
         trailing.font = font
         trailing.textColor = color
+        if rightAlignWhenIdle != rightAlign {
+            rightAlignWhenIdle = rightAlign
+            setNeedsLayout()
+        }
         if text != currentText {
             currentText = text
             label.text = text
@@ -2457,11 +2466,14 @@ private final class MarqueeLabelView: UIView {
         naturalWidth = natural
         containerWidth = w
         strip.bounds = CGRect(x: 0, y: 0, width: natural * 2 + gap, height: h)
-        label.frame = CGRect(x: 0, y: 0, width: natural, height: h)
+        // 🔴 v3.0.42：不滚动时可按右对齐摆放第一份文字（滚动时仍从 0 开始）。
+        let idle = natural - w <= 2
+        let idleX = (idle && rightAlignWhenIdle) ? max(0, w - natural) : 0
+        label.frame = CGRect(x: idleX, y: 0, width: natural, height: h)
         trailing.frame = CGRect(x: natural + gap, y: 0, width: natural, height: h)
         // 短标题不超宽：第二份藏起来，否则它会在右边露出半截重复歌名。
-        trailing.isHidden = natural - w <= 2
-        if natural - w > 2 {
+        trailing.isHidden = idle
+        if !idle {
             startScrollIfNeeded()
         } else {
             stopScroll()
