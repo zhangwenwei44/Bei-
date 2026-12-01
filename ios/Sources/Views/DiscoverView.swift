@@ -1341,32 +1341,34 @@ struct DiscoverView: View {
         let isActive = currentInList != nil
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                // 🔴 v3.0.32：封面再往左移；唱片中心嵌歌曲封面。
+                // 🔴 v3.0.33：唱片右移露出中心标签；封面在左。
                 ZStack(alignment: .leading) {
-                    VinylDisc(size: 128, isSpinning: spinning,
+                    VinylDisc(size: 124, isSpinning: spinning,
                               coverURL: displaySong?.artworkURL,
                               fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                               seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot")
-                        .offset(x: 28)
+                        .offset(x: 60)
                     CoverImage(url: displaySong?.artworkURL,
                                fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                                seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
-                               size: 128, corner: 5)
-                        .frame(width: 128, height: 128)
-                        .offset(x: -8)
+                               size: 124, corner: 5)
+                        .frame(width: 124, height: 124)
                 }
-                .frame(width: 148, height: 128)
+                .frame(width: 184, height: 124)
 
-                VStack(alignment: .leading, spacing: 5) {
+                // 🔴 v3.0.33：歌名 / 歌手 / 标签整体右对齐。
+                VStack(alignment: .trailing, spacing: 5) {
                     Text(displaySong?.cleanTitle ?? "抖音热歌推荐")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(AppStyle.primaryText)
                         .lineLimit(1)
+                        .multilineTextAlignment(.trailing)
                     if let artist = displaySong?.artist, !artist.isEmpty {
                         Text(artist)
                             .font(.system(size: 13))
                             .foregroundStyle(AppStyle.secondaryText)
                             .lineLimit(1)
+                            .multilineTextAlignment(.trailing)
                     }
                     // 🔴 v3.0.32：信息行改用播放页同款 VIP/音质/音源小标签。
                     if let ds = displaySong {
@@ -3074,8 +3076,9 @@ private struct VinylDisc: View {
             CoverImage(url: coverURL,
                        fallbackKeys: fallbackKeys,
                        seed: seed,
-                       size: size * 0.28, corner: size * 0.05)
-                .frame(width: size * 0.28, height: size * 0.28)
+                       size: size * 0.34, corner: size * 0.06)
+                .frame(width: size * 0.34, height: size * 0.34)
+                .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
         }
         .frame(width: size, height: size)
     }
@@ -3101,7 +3104,7 @@ private struct VinylDisc: View {
                     .stroke(Color.white.opacity(0.07), lineWidth: 1)
                     .frame(width: size * fraction, height: size * fraction)
             }
-            Circle().fill(Color(white: 0.16)).frame(width: size * 0.28, height: size * 0.28)
+            Circle().fill(Color(white: 0.16)).frame(width: size * 0.34, height: size * 0.34)
         }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
     }
