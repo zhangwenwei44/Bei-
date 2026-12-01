@@ -714,6 +714,225 @@ struct PlayerView: View {
     }
 
     /// 🔴 2026-11-20：实验室布局微调只对选中的播放器主题生效。
+    // MARK: - 🔴 v3.0.41 网易云黑胶主题
+
+    private func neteaseBody(in contentHeight: CGFloat,
+                             win: (size: CGSize, safeTop: CGFloat, safeBottom: CGFloat),
+                             screen: CGRect) -> some View {
+        let discD = min(win.size.width * 0.74, 300)
+        let song = store.current
+        let fav = song.map { LibraryStore.shared.isFavorite($0) } ?? false
+        return ZStack {
+            LinearGradient(colors: [Color(red: 0.24, green: 0.28, blue: 0.33),
+                                    Color(red: 0.17, green: 0.20, blue: 0.24)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+            VStack(spacing: 0) {
+                // 顶栏：收起 / 标题 / 更多
+                HStack {
+                    Button { isExpanded = false } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                    }
+                    Spacer()
+                    Text("正在播放")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                    Spacer()
+                    Button { showMoreMenu = true } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, win.safeTop + 4)
+
+                // 黑胶 + 唱针
+                ZStack(alignment: .top) {
+                    Circle()
+                        .fill(Color.white.opacity(0.05))
+                        .frame(width: discD * 1.14, height: discD * 1.14)
+                    neteaseDisc(discD)
+                    // 唱针：支点 + 斜臂 + 唱头
+                    ZStack(alignment: .top) {
+                        Circle().fill(Color.white.opacity(0.9))
+                            .frame(width: 14, height: 14)
+                        Capsule().fill(Color.white.opacity(0.9))
+                            .frame(width: 5, height: discD * 0.42)
+                            .rotationEffect(.degrees(24), anchor: .top)
+                            .offset(y: 6)
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(Color.white.opacity(0.9))
+                            .frame(width: 12, height: 26)
+                            .rotationEffect(.degrees(24))
+                            .offset(x: discD * 0.16, y: discD * 0.40)
+                    }
+                    .offset(x: discD * 0.10, y: -discD * 0.16)
+                    .allowsHitTesting(false)
+                }
+                .frame(height: discD * 1.22)
+                .padding(.top, 12)
+
+                Spacer(minLength: 6)
+
+                // 信息区
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 6) {
+                        Circle().fill(Color(red: 0.3, green: 0.8, blue: 0.5))
+                            .frame(width: 6, height: 6)
+                        Text(store.isPlaying ? "正在播放" : "已暂停")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.white.opacity(0.7))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+
+                    MarqueeText(text: song?.cleanTitle ?? "未在播放",
+                                size: 22, weight: .bold, color: .white)
+                    HStack(spacing: 8) {
+                        Text(song?.artist ?? "")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.white.opacity(0.6))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Button {
+                            if let s = song { _ = LibraryStore.shared.toggleFavorite(s) }
+                        } label: {
+                            Image(systemName: fav ? "heart.fill" : "heart")
+                                .font(.system(size: 20))
+                                .foregroundStyle(fav ? Color(red: 0.9, green: 0.3, blue: 0.35) : .white)
+                        }
+                        Button { isLyricsPage = true } label: {
+                            Image(systemName: "bubble.right")
+                                .font(.system(size: 20))
+                                .foregroundStyle(.white)
+                        }
+                        Button { showMoreMenu = true } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 20))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+
+                NeteaseProgress(playback: playback, store: store)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 16)
+
+                // 传输控件
+                HStack(spacing: 44) {
+                    Button { store.step(-1) } label: {
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 26))
+                            .foregroundStyle(.white)
+                    }
+                    Button { store.toggle() } label: {
+                        Image(systemName: store.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.white)
+                    }
+                    Button { store.step(1) } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 26))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .padding(.top, 20)
+                Spacer(minLength: win.safeBottom + 12)
+            }
+        }
+        .frame(width: win.size.width, height: win.size.height)
+    }
+
+    private func neteaseDisc(_ d: CGFloat) -> some View {
+        return ZStack {
+            Circle().fill(Color(white: 0.07))
+            ForEach(Array(stride(from: 0.66, through: 0.96, by: 0.03)), id: \.self) { f in
+                Circle().stroke(Color.white.opacity(0.05), lineWidth: 0.6)
+                    .frame(width: d * f, height: d * f)
+            }
+            Group {
+                if store.isPlaying {
+                    TimelineView(.animation) { timeline in
+                        let t = timeline.date.timeIntervalSinceReferenceDate
+                        let angle = (t * 360.0 / 24.0).truncatingRemainder(dividingBy: 360)
+                        neteaseCenter(d).rotationEffect(.degrees(angle))
+                    }
+                } else {
+                    neteaseCenter(d)
+                }
+            }
+        }
+        .frame(width: d, height: d)
+        .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+    }
+
+    private func neteaseCenter(_ d: CGFloat) -> some View {
+        let song = store.current
+        return CoverImage(url: song?.artworkURL,
+                          fallbackKeys: song?.coverFallbackKeys ?? [],
+                          seed: song.map { "\($0.artist)-\($0.title)" } ?? "-",
+                          size: 240, corner: 0,
+                          displayWidth: d * 0.62, displayHeight: d * 0.62,
+                          hiRes: true)
+            .frame(width: d * 0.62, height: d * 0.62)
+            .clipShape(Circle())
+    }
+
+    private struct NeteaseProgress: View {
+        @ObservedObject var playback: PlaybackProgress
+        let store: PlayerStore
+        @State private var scrub: Double? = nil
+
+        private func fmt(_ s: Double) -> String {
+            guard s.isFinite, s >= 0 else { return "00:00" }
+            let t = Int(s)
+            return String(format: "%02d:%02d", t / 60, t % 60)
+        }
+
+        var body: some View {
+            let frac = scrub ?? playback.progress
+            VStack(spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.18)).frame(height: 2)
+                        Capsule().fill(Color.white.opacity(0.35))
+                            .frame(width: geo.size.width * CGFloat(playback.bufferedFraction), height: 2)
+                        Capsule().fill(Color.white)
+                            .frame(width: geo.size.width * CGFloat(frac), height: 2)
+                        Circle().fill(Color.white).frame(width: 8, height: 8)
+                            .offset(x: geo.size.width * CGFloat(frac) - 4)
+                    }
+                    .frame(height: 12)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            scrub = Double(min(1, max(0, v.location.x / geo.size.width)))
+                        }
+                        .onEnded { v in
+                            let f = Double(min(1, max(0, v.location.x / geo.size.width)))
+                            scrub = nil
+                            store.seek(to: f * playback.duration)
+                        })
+                }
+                .frame(height: 12)
+                HStack {
+                    Text(fmt(playback.currentTime))
+                    Spacer()
+                    Text(store.isPlaying ? "播放中" : "已暂停")
+                    Spacer()
+                    Text(fmt(playback.duration))
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(Color.white.opacity(0.5))
+            }
+        }
+    }
     private var layoutTargeted: Bool { playerPageTheme == layout.targetTheme }
 
     /// 🔴 2026-11-18：用户要求写真主题「歌曲名 / 歌词 / 动作行上下间距改小一点」——
@@ -3321,225 +3540,6 @@ private struct PlayerThemePickerPanel: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - 🔴 v3.0.41 网易云黑胶主题
-
-    private func neteaseBody(in contentHeight: CGFloat,
-                             win: (size: CGSize, safeTop: CGFloat, safeBottom: CGFloat),
-                             screen: CGRect) -> some View {
-        let discD = min(win.size.width * 0.74, 300)
-        let song = store.current
-        let fav = song.map { LibraryStore.shared.isFavorite($0) } ?? false
-        return ZStack {
-            LinearGradient(colors: [Color(red: 0.24, green: 0.28, blue: 0.33),
-                                    Color(red: 0.17, green: 0.20, blue: 0.24)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-            VStack(spacing: 0) {
-                // 顶栏：收起 / 标题 / 更多
-                HStack {
-                    Button { isExpanded = false } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                    }
-                    Spacer()
-                    Text("正在播放")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.white.opacity(0.6))
-                    Spacer()
-                    Button { showMoreMenu = true } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, win.safeTop + 4)
-
-                // 黑胶 + 唱针
-                ZStack(alignment: .top) {
-                    Circle()
-                        .fill(Color.white.opacity(0.05))
-                        .frame(width: discD * 1.14, height: discD * 1.14)
-                    neteaseDisc(discD)
-                    // 唱针：支点 + 斜臂 + 唱头
-                    ZStack(alignment: .top) {
-                        Circle().fill(Color.white.opacity(0.9))
-                            .frame(width: 14, height: 14)
-                        Capsule().fill(Color.white.opacity(0.9))
-                            .frame(width: 5, height: discD * 0.42)
-                            .rotationEffect(.degrees(24), anchor: .top)
-                            .offset(y: 6)
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color.white.opacity(0.9))
-                            .frame(width: 12, height: 26)
-                            .rotationEffect(.degrees(24))
-                            .offset(x: discD * 0.16, y: discD * 0.40)
-                    }
-                    .offset(x: discD * 0.10, y: -discD * 0.16)
-                    .allowsHitTesting(false)
-                }
-                .frame(height: discD * 1.22)
-                .padding(.top, 12)
-
-                Spacer(minLength: 6)
-
-                // 信息区
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) {
-                        Circle().fill(Color(red: 0.3, green: 0.8, blue: 0.5))
-                            .frame(width: 6, height: 6)
-                        Text(store.isPlaying ? "正在播放" : "已暂停")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.white.opacity(0.7))
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(Color.white.opacity(0.10), in: Capsule())
-
-                    MarqueeText(text: song?.cleanTitle ?? "未在播放",
-                                size: 22, weight: .bold, color: .white)
-                    HStack(spacing: 8) {
-                        Text(song?.artist ?? "")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.white.opacity(0.6))
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        Button {
-                            if let s = song { _ = LibraryStore.shared.toggleFavorite(s) }
-                        } label: {
-                            Image(systemName: fav ? "heart.fill" : "heart")
-                                .font(.system(size: 20))
-                                .foregroundStyle(fav ? Color(red: 0.9, green: 0.3, blue: 0.35) : .white)
-                        }
-                        Button { isLyricsPage = true } label: {
-                            Image(systemName: "bubble.right")
-                                .font(.system(size: 20))
-                                .foregroundStyle(.white)
-                        }
-                        Button { showMoreMenu = true } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 20))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                }
-                .padding(.horizontal, 24)
-
-                NeteaseProgress(playback: playback, store: store)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 16)
-
-                // 传输控件
-                HStack(spacing: 44) {
-                    Button { store.step(-1) } label: {
-                        Image(systemName: "backward.end.fill")
-                            .font(.system(size: 26))
-                            .foregroundStyle(.white)
-                    }
-                    Button { store.toggle() } label: {
-                        Image(systemName: store.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 40))
-                            .foregroundStyle(.white)
-                    }
-                    Button { store.step(1) } label: {
-                        Image(systemName: "forward.end.fill")
-                            .font(.system(size: 26))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .padding(.top, 20)
-                Spacer(minLength: win.safeBottom + 12)
-            }
-        }
-        .frame(width: win.size.width, height: win.size.height)
-    }
-
-    private func neteaseDisc(_ d: CGFloat) -> some View {
-        return ZStack {
-            Circle().fill(Color(white: 0.07))
-            ForEach(Array(stride(from: 0.66, through: 0.96, by: 0.03)), id: \.self) { f in
-                Circle().stroke(Color.white.opacity(0.05), lineWidth: 0.6)
-                    .frame(width: d * f, height: d * f)
-            }
-            Group {
-                if store.isPlaying {
-                    TimelineView(.animation) { timeline in
-                        let t = timeline.date.timeIntervalSinceReferenceDate
-                        let angle = (t * 360.0 / 24.0).truncatingRemainder(dividingBy: 360)
-                        neteaseCenter(d).rotationEffect(.degrees(angle))
-                    }
-                } else {
-                    neteaseCenter(d)
-                }
-            }
-        }
-        .frame(width: d, height: d)
-        .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
-    }
-
-    private func neteaseCenter(_ d: CGFloat) -> some View {
-        let song = store.current
-        return CoverImage(url: song?.artworkURL,
-                          fallbackKeys: song?.coverFallbackKeys ?? [],
-                          seed: song.map { "\($0.artist)-\($0.title)" } ?? "-",
-                          size: 240, corner: 0,
-                          displayWidth: d * 0.62, displayHeight: d * 0.62,
-                          hiRes: true)
-            .frame(width: d * 0.62, height: d * 0.62)
-            .clipShape(Circle())
-    }
-
-    private struct NeteaseProgress: View {
-        @ObservedObject var playback: PlaybackProgress
-        let store: PlayerStore
-        @State private var scrub: Double? = nil
-
-        private func fmt(_ s: Double) -> String {
-            guard s.isFinite, s >= 0 else { return "00:00" }
-            let t = Int(s)
-            return String(format: "%02d:%02d", t / 60, t % 60)
-        }
-
-        var body: some View {
-            let frac = scrub ?? playback.progress
-            VStack(spacing: 6) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.18)).frame(height: 2)
-                        Capsule().fill(Color.white.opacity(0.35))
-                            .frame(width: geo.size.width * CGFloat(playback.bufferedFraction), height: 2)
-                        Capsule().fill(Color.white)
-                            .frame(width: geo.size.width * CGFloat(frac), height: 2)
-                        Circle().fill(Color.white).frame(width: 8, height: 8)
-                            .offset(x: geo.size.width * CGFloat(frac) - 4)
-                    }
-                    .frame(height: 12)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { v in
-                            scrub = Double(min(1, max(0, v.location.x / geo.size.width)))
-                        }
-                        .onEnded { v in
-                            let f = Double(min(1, max(0, v.location.x / geo.size.width)))
-                            scrub = nil
-                            store.seek(to: f * playback.duration)
-                        })
-                }
-                .frame(height: 12)
-                HStack {
-                    Text(fmt(playback.currentTime))
-                    Spacer()
-                    Text(store.isPlaying ? "播放中" : "已暂停")
-                    Spacer()
-                    Text(fmt(playback.duration))
-                }
-                .font(.system(size: 10))
-                .foregroundStyle(Color.white.opacity(0.5))
-            }
-        }
-    }
 }
 
 /// 🔴 2026-11-19（二改）：用户要求「预览图左右两边灰色弄掉，直接图片铺满」——
