@@ -1165,7 +1165,7 @@ final class KugouClient {
             Log.info("导入", "歌单 \(specialID) 导入成功：\(name) \(songs.count) 首")
             return (playlist, songs)
         } else if let rankID {
-            let songs = try await rankSongs(rankID: rankID, limit: 50)
+            let songs = try await rankSongs(rankID: rankID, limit: 1000)
             let name = "酷狗榜单 #\(rankID)"
             let playlist = Playlist(id: "kg-rank:\(rankID)",
                                     name: name,

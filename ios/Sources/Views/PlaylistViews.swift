@@ -461,8 +461,8 @@ struct PlaylistDetailView: View {
         defer { isLoading = false }
         do {
             if let rankID = playlist.kugouRankID {
-                // 榜单：rankSongs
-                songs = try await KugouClient.shared.rankSongs(rankID: rankID, limit: 50)
+                // 🔴 v3.0.40：拉酷狗榜单真实歌曲数量（不再截 50 首）。
+                songs = try await KugouClient.shared.rankSongs(rankID: rankID, limit: 1000)
                 if songs.isEmpty { errorMessage = "榜单接口返回了 0 首歌，可能是 rankid \(rankID) 已失效。" }
             } else if playlist.id.hasPrefix("kg-special:") {
                 // 普通歌单：specialid

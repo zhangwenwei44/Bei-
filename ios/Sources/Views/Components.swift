@@ -1056,7 +1056,8 @@ enum CoverLoader {
     ///    404 会立刻回退原 URL，不会让大图空白。
     private static func largerVariant(of url: URL) -> URL? {
         let raw = url.absoluteString
-        for token in ["/480/", "/400/", "/300/"] {
+        // 🔴 v3.0.40：小尺寸变体（/240//100/ 等）也升级到 /1000/，修推荐大卡封面发糊。
+        for token in ["/480/", "/400/", "/300/", "/240/", "/200/", "/150/", "/120/", "/100/", "/90/"] {
             guard raw.contains(token) else { continue }
             return URL(string: raw.replacingOccurrences(of: token, with: "/1000/"))
         }

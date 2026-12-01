@@ -84,6 +84,10 @@ struct DiscoverView: View {
     @State private var isLoadingNewSongs = false
     /// 🔴 v3.0.28：「抖音热歌推荐」板块数据（短视频热歌榜 52144）。
     @State private var douyinSongs: [Song] = []
+    /// 🔴 v3.0.40：榜单推荐横滑三卡的后两张（网络热歌榜 82831 / 百万收藏榜 85432）。
+    @State private var netHotSongs: [Song] = []
+    @State private var millionSongs: [Song] = []
+    @State private var rankBigCardPage = 0
     /// 🔴 v2.9.6：「至臻音质」主题歌单的歌曲（供「歌单推荐」大卡使用）
     @State private var hallSongs: [Song] = []
 
@@ -543,8 +547,11 @@ struct DiscoverView: View {
             // 🔴 v3.0.36：卡片改小（132×164）；没有直连地址但有 fallbackKeys 时
             //    也走 CoverImage（按歌曲 hash/专辑 id 联网反查封面）。
             if coverURL != nil || !fallbackKeys.isEmpty {
+                // 🔴 v3.0.40：去糊——hiRes 走 CDN 大尺寸变体 + 解码上限提到 600px
+                //    （132×164pt@3x≈396×492，之前 size132 只解 396 导致放大发糊）。
                 CoverImage(url: coverURL, fallbackKeys: fallbackKeys, seed: title,
-                           size: 132, corner: 0, displayWidth: 132, displayHeight: 164)
+                           size: 200, corner: 0, displayWidth: 132, displayHeight: 164,
+                           hiRes: true)
                 LinearGradient(colors: [Color.black.opacity(0.05), Color.black.opacity(0.55)],
                                startPoint: .center, endPoint: .bottom)
             } else {
@@ -1223,7 +1230,9 @@ struct DiscoverView: View {
     private var rankRecommendSection: some View {
         let lists = recommendRankLists
         return VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("榜单推荐") {
+            // 🔴 v3.0.40：原「榜单推荐」小卡板块改名「精选榜单」，避免与新的
+            //    榜单推荐横滑大卡板块重名。
+            sectionHeader("精选榜单") {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { selectedTab = .ranks }
                 } label: {
@@ -1341,25 +1350,45 @@ struct DiscoverView: View {
         horizontalSongSection(title: "DJ推荐", playlistID: "local-dj", songs: djSongs)
     }
 
-    /// 🔴 v3.0.28：抖音热歌推荐 —— 酷狗短视频热歌榜（52144）。
-    /// 🔴 v3.0.29：改成截图同款「大专辑卡」版式：大封面 + 标题/歌手/榜单信息 + 圆形播放键，
-    ///    标签、简介、前 3 首预览（排名 + 歌名 + 收藏心），底部歌曲数/时长与分页点；数据 100 首。
+    /// 🔴 v3.0.40：板块改名「榜单推荐」，三张同款大卡横滑切换：
+    ///    短视频热歌榜(52144) / 网络热歌榜(82831) / 百万收藏榜(85432)。
     private var douyinSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 🔴 v3.0.38：「更多」从板块标题右侧移进卡片内播放键下方。
-            sectionHeader("抖音热歌推荐") { EmptyView() }
-
-            if douyinSongs.isEmpty {
-                SlideCardsSkeleton()
-            } else {
-                douyinCard(songs: douyinSongs)
-                    .padding(.horizontal, 16)
+            sectionHeader("榜单推荐") { EmptyView() }
+            TabView(selection: $rankBigCardPage) {
+                rankCardPageView(songs: douyinSongs, tag: "短视频热歌榜", sourceTitle: "短视频热歌榜",
+                                 playlistID: "local-douyin", pageIndex: 0,
+                                 desc: "当下最火的短视频流行金曲，持续同步短视频热歌榜更新。")
+                rankCardPageView(songs: netHotSongs, tag: "网络热歌榜", sourceTitle: "网络热歌榜",
+                                 playlistID: "kg-rank:82831", pageIndex: 1,
+                                 desc: "全网热播的网络流行金曲，持续同步网络热歌榜更新。")
+                rankCardPageView(songs: millionSongs, tag: "百万收藏榜", sourceTitle: "百万收藏榜",
+                                 playlistID: "kg-rank:85432", pageIndex: 2,
+                                 desc: "百万收藏认证的热门金曲，持续同步百万收藏榜更新。")
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: 430)
         }
     }
 
-    /// 抖音热歌大卡片（与专辑/榜单详情卡同款视觉）。
-    private func douyinCard(songs: [Song]) -> some View {
+    @ViewBuilder
+    private func rankCardPageView(songs: [Song], tag: String, sourceTitle: String,
+                                  playlistID: String, pageIndex: Int, desc: String) -> some View {
+        if songs.isEmpty {
+            SlideCardsSkeleton()
+                .padding(.horizontal, 16)
+                .tag(pageIndex)
+        } else {
+            douyinCard(songs: songs, tag: tag, sourceTitle: sourceTitle,
+                       playlistID: playlistID, pageIndex: pageIndex, desc: desc)
+                .padding(.horizontal, 16)
+                .tag(pageIndex)
+        }
+    }
+
+    /// 榜单大卡片（与专辑/榜单详情卡同款视觉）。
+    private func douyinCard(songs: [Song], tag: String, sourceTitle: String,
+                            playlistID: String, pageIndex: Int, desc: String) -> some View {
         // 播放本列表歌曲时封面/唱片跟随当前播放歌；未播放或播别的歌时显第一首。
         let currentInList = store.current.flatMap { cur in songs.first(where: { $0.id == cur.id }) }
         let displaySong = currentInList ?? songs.first
@@ -1367,9 +1396,6 @@ struct DiscoverView: View {
         let isActive = currentInList != nil
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                // 🔴 v3.0.35：修复唱片被封面完全盖住看不见的问题——唱片右缘露出封面，
-                //    中心圆形标签一半露在封面右侧；唱片仍小于封面。
-                // 🔴 v3.0.37：播放时唱片往左缩进一点、暂停时退出来一点（弹性动画）。
                 ZStack(alignment: .leading) {
                     VinylDisc(size: 116, isSpinning: spinning,
                               coverURL: displaySong?.artworkURL,
@@ -1383,13 +1409,10 @@ struct DiscoverView: View {
                                size: 124, corner: 5)
                         .frame(width: 124, height: 124)
                 }
-                // 🔴 v3.0.36：frame 显式 leading 对齐——之前默认居中把封面+唱片
-                //    整体往右垫了 27pt，看起来没贴左。
                 .frame(width: 190, height: 124, alignment: .leading)
 
-                // 🔴 v3.0.33：歌名 / 歌手 / 标签整体右对齐。
                 VStack(alignment: .trailing, spacing: 5) {
-                    Text(displaySong?.cleanTitle ?? "抖音热歌推荐")
+                    Text(displaySong?.cleanTitle ?? sourceTitle)
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(AppStyle.primaryText)
                         .lineLimit(1)
@@ -1401,20 +1424,17 @@ struct DiscoverView: View {
                             .lineLimit(1)
                             .multilineTextAlignment(.trailing)
                     }
-                    // 🔴 v3.0.32：信息行改用播放页同款 VIP/音质/音源小标签。
                     if let ds = displaySong {
                         douyinTagRow(song: ds, showSource: true)
                     }
                     Spacer(minLength: 12)
-                    // 🔴 v3.0.30：播放键从右上角挪到标题区下方（右对齐）。
-                    // 🔴 v3.0.32：本列表歌曲播放中显示暂停键，点按切换播放/暂停。
                     HStack {
                         Spacer(minLength: 0)
                         Button {
                             if isActive {
                                 store.toggle()
                             } else {
-                                playDouyinAll(songs)
+                                playDouyinAll(songs, sourceTitle: sourceTitle)
                             }
                             Haptics.soft()
                         } label: {
@@ -1430,14 +1450,14 @@ struct DiscoverView: View {
                 }
             }
 
-            // 🔴 v3.0.39：「更多」移到热歌榜/每日更新标签那行、右对齐。
+            // 「更多」在标签行右对齐。
             HStack(spacing: 8) {
-                douyinTagPill("热歌榜")
+                douyinTagPill(tag)
                 douyinTagPill("每日更新")
                 Spacer(minLength: 0)
                 NavigationLink {
                     PlaylistDetailView(
-                        playlist: Playlist(id: "local-douyin", name: "抖音热歌推荐",
+                        playlist: Playlist(id: playlistID, name: sourceTitle,
                                            coverURL: nil, trackCount: songs.count,
                                            creatorName: "Aurora 推荐", source: .kugou),
                         initialSongs: songs)
@@ -1451,14 +1471,14 @@ struct DiscoverView: View {
                 .buttonStyle(.plain)
             }
 
-            Text("当下最火的短视频流行金曲，持续同步短视频热歌榜更新。")
+            Text(desc)
                 .font(.system(size: 12))
                 .foregroundStyle(AppStyle.secondaryText)
                 .lineLimit(1)
 
             VStack(spacing: 14) {
                 ForEach(Array(songs.prefix(3).enumerated()), id: \.element.id) { index, song in
-                    douyinPreviewRow(song: song, rank: index + 1, queue: songs)
+                    douyinPreviewRow(song: song, rank: index + 1, queue: songs, sourceTitle: sourceTitle)
                 }
             }
 
@@ -1467,10 +1487,12 @@ struct DiscoverView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(AppStyle.tertiaryText)
                 Spacer()
+                // 🔴 v3.0.40：分页点对应三张横滑卡片，当前页高亮。
                 HStack(spacing: 6) {
-                    Circle().fill(AppStyle.accent).frame(width: 6, height: 6)
-                    Circle().fill(AppStyle.tertiaryText.opacity(0.25)).frame(width: 6, height: 6)
-                    Circle().fill(AppStyle.tertiaryText.opacity(0.25)).frame(width: 6, height: 6)
+                    ForEach(0..<3, id: \.self) { i in
+                        Circle().fill(i == pageIndex ? AppStyle.accent : AppStyle.tertiaryText.opacity(0.25))
+                            .frame(width: 6, height: 6)
+                    }
                 }
             }
         }
@@ -1501,7 +1523,7 @@ struct DiscoverView: View {
     }
 
     /// 卡片内前 3 首预览行：排名 + 歌名 + 标签 + 收藏心；点行播放，点心切换收藏。
-    private func douyinPreviewRow(song: Song, rank: Int, queue: [Song]) -> some View {
+    private func douyinPreviewRow(song: Song, rank: Int, queue: [Song], sourceTitle: String) -> some View {
         let fav = library.isFavorite(song)
         return HStack(spacing: 10) {
             Text(String(format: "%02d", rank))
@@ -1526,15 +1548,15 @@ struct DiscoverView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard let index = queue.firstIndex(where: { $0.id == song.id }) else { return }
-            store.setQueueOrigin(id: "feed:抖音热歌推荐", title: "抖音热歌推荐")
+            store.setQueueOrigin(id: "feed:\(sourceTitle)", title: sourceTitle)
             store.play(queue, startAt: index)
             Haptics.soft()
         }
     }
 
-    private func playDouyinAll(_ songs: [Song]) {
+    private func playDouyinAll(_ songs: [Song], sourceTitle: String) {
         guard !songs.isEmpty else { return }
-        store.setQueueOrigin(id: "feed:抖音热歌推荐", title: "抖音热歌推荐")
+        store.setQueueOrigin(id: "feed:\(sourceTitle)", title: sourceTitle)
         store.play(songs, startAt: 0)
         Haptics.soft()
     }
@@ -2157,15 +2179,22 @@ struct DiscoverView: View {
         Log.info("发现页", "新歌推荐 \(trimmed.count) 首（酷狗新歌榜 74534 真实数据）")
     }
 
-    /// 🔴 v3.0.28：抖音热歌推荐 —— 优先酷狗短视频热歌榜（52144）；
-    ///    榜单接口偶发失败时回退关键词搜索「抖音热歌」兜底，避免板块一直挂骨架。
-    /// 🔴 v3.0.29：榜单数据拉满 100 首，卡片预览前 3 首，「更多」进完整列表。
+    /// 🔴 v3.0.40：改走酷狗榜单 HTML 翻页拉「真实歌曲数量」（不再只取 /rank/info 第一页 30 首）。
     private func loadDouyinSongs() async -> [Song] {
-        var picked = await KugouClient.shared.douyinRecommendations(limit: 100)
+        var picked = (try? await KugouClient.shared.rankSongs(rankID: "52144", limit: 1000)) ?? []
+        if picked.isEmpty { picked = await KugouClient.shared.douyinRecommendations(limit: 1000) }
         if picked.isEmpty {
             picked = (try? await KugouClient.shared.searchSongs(keyword: "抖音热歌 热门", limit: 100)) ?? []
         }
-        return Array(picked.prefix(100))
+        return picked
+    }
+
+    /// 🔴 v3.0.40：榜单推荐横滑三卡的后两张，同样拉真实歌曲数量。
+    private func loadNetHotSongs() async -> [Song] {
+        (try? await KugouClient.shared.rankSongs(rankID: "82831", limit: 1000)) ?? []
+    }
+    private func loadMillionSongs() async -> [Song] {
+        (try? await KugouClient.shared.rankSongs(rankID: "85432", limit: 1000)) ?? []
     }
 
     private func load(force: Bool = false) async {
@@ -2188,6 +2217,8 @@ struct DiscoverView: View {
         if force {
             Task { await loadNewSongs(force: true) }
             Task { douyinSongs = await loadDouyinSongs() }
+            Task { netHotSongs = await loadNetHotSongs() }
+            Task { millionSongs = await loadMillionSongs() }
         }
         // 🔴 2026-11-13：把「每日推荐 / 猜你喜欢」提到榜单之前。
         //    topLists() 冷启动要 3 次退避重试（最多 1.8s）甚至卡更久，
@@ -2232,10 +2263,15 @@ struct DiscoverView: View {
         async let classicTask = loadClassicSongs()
         async let djTask = loadDJSongs()
         async let douyinTask = loadDouyinSongs()
-        let (loadedClassic, loadedDJ, loadedDouyin) = await (classicTask, djTask, douyinTask)
+        async let netHotTask = loadNetHotSongs()
+        async let millionTask = loadMillionSongs()
+        let (loadedClassic, loadedDJ, loadedDouyin, loadedNet, loadedMillion) =
+            await (classicTask, djTask, douyinTask, netHotTask, millionTask)
         if classicSongs.isEmpty { classicSongs = loadedClassic }
         if djSongs.isEmpty { djSongs = loadedDJ }
         if douyinSongs.isEmpty { douyinSongs = loadedDouyin }
+        if netHotSongs.isEmpty { netHotSongs = loadedNet }
+        if millionSongs.isEmpty { millionSongs = loadedMillion }
         // 🔴 2026-11-11：新歌推荐已拆到 `loadNewSongs()`，由视图 .task 与 load() **并发**发起，
         //    不再压在这条串行链末尾（详见该方法注释）。这里保持原样，别再搬回来。
         // 🔴 v2.9.6：「至臻音质」主题歌单（供「歌单推荐」大卡用）
@@ -3053,8 +3089,12 @@ private struct VinylDisc: View {
     private var discContent: some View {
         ZStack {
             Circle().fill(Color(white: 0.08))
-            // 🔴 v3.0.39：纹路圆线三条改两条。
-            ForEach(Array([0.88, 0.72]), id: \.self) { fraction in
+            // 🔴 v3.0.40：外圈加一条边缘线，让唱片轮廓更圆更清晰。
+            Circle()
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                .frame(width: size * 0.96, height: size * 0.96)
+            // 🔴 v3.0.40：三条纹路圆线等间距（0.84/0.72/0.60）。
+            ForEach(Array([0.84, 0.72, 0.60]), id: \.self) { fraction in
                 Circle()
                     .stroke(Color.white.opacity(0.07), lineWidth: 1)
                     .frame(width: size * fraction, height: size * fraction)
