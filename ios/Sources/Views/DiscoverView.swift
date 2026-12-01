@@ -1304,9 +1304,172 @@ struct DiscoverView: View {
         horizontalSongSection(title: "DJ推荐", playlistID: "local-dj", songs: djSongs)
     }
 
-    /// 🔴 v3.0.28：抖音热歌推荐 —— 酷狗短视频热歌榜（52144），与新歌推荐同款横滑卡片。
+    /// 🔴 v3.0.28：抖音热歌推荐 —— 酷狗短视频热歌榜（52144）。
+    /// 🔴 v3.0.29：改成截图同款「大专辑卡」版式：大封面 + 标题/歌手/榜单信息 + 圆形播放键，
+    ///    标签、简介、前 3 首预览（排名 + 歌名 + 收藏心），底部歌曲数/时长与分页点；数据 100 首。
     private var douyinSection: some View {
-        horizontalSongSection(title: "抖音热歌推荐", playlistID: "local-douyin", songs: douyinSongs)
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("抖音热歌推荐") {
+                NavigationLink {
+                    PlaylistDetailView(
+                        playlist: Playlist(id: "local-douyin", name: "抖音热歌推荐",
+                                           coverURL: nil, trackCount: douyinSongs.count,
+                                           creatorName: "Aurora 推荐", source: .kugou),
+                        initialSongs: douyinSongs)
+                } label: {
+                    HStack(spacing: 2) { Text("更多").font(.system(size: 12)); Image(systemName: "chevron.right").font(.system(size: 10)) }
+                        .foregroundStyle(AppStyle.tertiaryText)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if douyinSongs.isEmpty {
+                SlideCardsSkeleton()
+            } else {
+                douyinCard(songs: douyinSongs)
+                    .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    /// 抖音热歌大卡片（与专辑/榜单详情卡同款视觉）。
+    private func douyinCard(songs: [Song]) -> some View {
+        let first = songs.first
+        let artists = Array(Set(songs.prefix(8).map { $0.artist }))
+            .prefix(3).joined(separator: "、")
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                CoverImage(url: first?.artworkURL,
+                           fallbackKeys: first?.coverFallbackKeys ?? [],
+                           seed: first.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
+                           size: 128, corner: 10)
+                    .frame(width: 128, height: 128)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("抖音热歌推荐")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(AppStyle.primaryText)
+                        .lineLimit(1)
+                    if !artists.isEmpty {
+                        Text(artists)
+                            .font(.system(size: 13))
+                            .foregroundStyle(AppStyle.secondaryText)
+                            .lineLimit(1)
+                    }
+                    Text("每日更新 · 短视频热歌榜")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppStyle.tertiaryText)
+                    Spacer(minLength: 0)
+                }
+                Spacer(minLength: 0)
+
+                Button {
+                    playDouyinAll(songs)
+                } label: {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 48, height: 48)
+                        .background(AppStyle.accent, in: Circle())
+                        .shadow(color: AppStyle.accent.opacity(0.3), radius: 6, y: 3)
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                douyinTagPill("热歌榜")
+                douyinTagPill("每日更新")
+            }
+
+            Text("当下最火的短视频流行金曲，持续同步短视频热歌榜更新。")
+                .font(.system(size: 12))
+                .foregroundStyle(AppStyle.secondaryText)
+                .lineLimit(1)
+
+            VStack(spacing: 14) {
+                ForEach(Array(songs.prefix(3).enumerated()), id: \.element.id) { index, song in
+                    douyinPreviewRow(song: song, rank: index + 1, queue: songs)
+                }
+            }
+
+            HStack {
+                Text("\(songs.count)首歌\(douyinDurationText(songs))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppStyle.tertiaryText)
+                Spacer()
+                HStack(spacing: 6) {
+                    Circle().fill(AppStyle.accent).frame(width: 6, height: 6)
+                    Circle().fill(AppStyle.tertiaryText.opacity(0.25)).frame(width: 6, height: 6)
+                    Circle().fill(AppStyle.tertiaryText.opacity(0.25)).frame(width: 6, height: 6)
+                }
+            }
+        }
+        .padding(16)
+        .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func douyinTagPill(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(AppStyle.secondaryText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(AppStyle.surfaceHigh, in: Capsule())
+    }
+
+    /// 卡片内前 3 首预览行：排名 + 歌名 + 标签 + 收藏心；点行播放，点心切换收藏。
+    private func douyinPreviewRow(song: Song, rank: Int, queue: [Song]) -> some View {
+        let fav = library.isFavorite(song)
+        return HStack(spacing: 10) {
+            Text(String(format: "%02d", rank))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(AppStyle.tertiaryText)
+                .frame(width: 24)
+            Text(song.cleanTitle)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(AppStyle.primaryText)
+                .lineLimit(1)
+            if let badge = song.tags.first {
+                Text(badge)
+                    .font(.system(size: 10))
+                    .foregroundStyle(AppStyle.accent)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(AppStyle.accent.opacity(0.12), in: Capsule())
+            }
+            Spacer(minLength: 0)
+            Button {
+                _ = library.toggleFavorite(song)
+                Haptics.light()
+            } label: {
+                Image(systemName: fav ? "heart.fill" : "heart")
+                    .font(.system(size: 17))
+                    .foregroundStyle(fav ? AppStyle.like : AppStyle.tertiaryText)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard let index = queue.firstIndex(where: { $0.id == song.id }) else { return }
+            store.setQueueOrigin(id: "feed:抖音热歌推荐", title: "抖音热歌推荐")
+            store.play(queue, startAt: index)
+            Haptics.soft()
+        }
+    }
+
+    private func playDouyinAll(_ songs: [Song]) {
+        guard !songs.isEmpty else { return }
+        store.setQueueOrigin(id: "feed:抖音热歌推荐", title: "抖音热歌推荐")
+        store.play(songs, startAt: 0)
+        Haptics.soft()
+    }
+
+    private func douyinDurationText(_ songs: [Song]) -> String {
+        let total = songs.reduce(0.0) { $0 + $1.duration }
+        guard total > 0 else { return "" }
+        return " · \(Int(ceil(total / 60)))分钟"
     }
 
     // MARK: 大卡横排（每日推荐 + 猜你喜欢）+ 精选榜单每2张小卡叠加
@@ -1920,14 +2083,13 @@ struct DiscoverView: View {
 
     /// 🔴 v3.0.28：抖音热歌推荐 —— 优先酷狗短视频热歌榜（52144）；
     ///    榜单接口偶发失败时回退关键词搜索「抖音热歌」兜底，避免板块一直挂骨架。
+    /// 🔴 v3.0.29：榜单数据拉满 100 首，卡片预览前 3 首，「更多」进完整列表。
     private func loadDouyinSongs() async -> [Song] {
-        var picked = await KugouClient.shared.douyinRecommendations(limit: 28)
+        var picked = await KugouClient.shared.douyinRecommendations(limit: 100)
         if picked.isEmpty {
-            picked = (try? await KugouClient.shared.searchSongs(keyword: "抖音热歌 热门", limit: 28)) ?? []
+            picked = (try? await KugouClient.shared.searchSongs(keyword: "抖音热歌 热门", limit: 100)) ?? []
         }
-        let trimmed = Array(picked.prefix(picked.count / 4 * 4))
-        Log.info("发现页", "抖音热歌推荐 \(trimmed.count) 首")
-        return trimmed
+        return Array(picked.prefix(100))
     }
 
     private func load(force: Bool = false) async {
