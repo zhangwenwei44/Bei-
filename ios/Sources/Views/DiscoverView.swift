@@ -512,20 +512,19 @@ struct DiscoverView: View {
     /// 🔴 v3.0.38：本列表播放中显示暂停图标。
     private func entryPlayButton(isPlaying: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            // 🔴 v3.0.41：播放中改跳动均衡器柱动效（网易云同款），不再用暂停图标。
-            Group {
-                if isPlaying {
-                    EqualizerBars(isPlaying: true, color: Color.black.opacity(0.75),
-                                  barWidth: 2, maxHeight: 12)
-                } else {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.black.opacity(0.75))
-                }
+            // 🔴 v3.0.45：播放中=白色均衡器柱、无白圈；暂停=白色圆底+黑播放三角（保持不动）。
+            if isPlaying {
+                EqualizerBars(isPlaying: true, color: .white, barWidth: 2, maxHeight: 12)
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+            } else {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.black.opacity(0.75))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.white.opacity(0.92)))
+                    .contentShape(Circle())
             }
-            .frame(width: 30, height: 30)
-            .background(Circle().fill(Color.white.opacity(0.92)))
-            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .padding(10)
@@ -559,7 +558,7 @@ struct DiscoverView: View {
                 //    （132×164pt@3x≈396×492，之前 size132 只解 396 导致放大发糊）。
                 CoverImage(url: coverURL, fallbackKeys: fallbackKeys, seed: title,
                            size: 200, corner: 0, displayWidth: 132, displayHeight: 164,
-                           hiRes: true)
+                           hiRes: true, retainPreviousOnUpdate: true)
                 LinearGradient(colors: [Color.black.opacity(0.05), Color.black.opacity(0.55)],
                                startPoint: .center, endPoint: .bottom)
             } else {
@@ -1415,7 +1414,8 @@ struct DiscoverView: View {
                                fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                                seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
                                size: 200, corner: 5,
-                               displayWidth: 124, displayHeight: 124, hiRes: true)
+                               displayWidth: 124, displayHeight: 124,
+                               hiRes: true, retainPreviousOnUpdate: true)
                         .frame(width: 124, height: 124)
                 }
                 .frame(width: 190, height: 124, alignment: .leading)

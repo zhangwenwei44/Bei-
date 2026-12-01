@@ -706,6 +706,9 @@ struct CoverImage: View {
     /// 🔴 2026-11-25：图片到位（含缓存首帧）回调，供沉浸式大图判断顶部亮度切顶栏字色。
     /// 默认 nil，所有既有调用点行为完全不变。
     var onImageReady: ((UIImage) -> Void)? = nil
+    /// 🔴 v3.0.45：换歌/换 URL 时即使新图未命中缓存也保留上一张，避免中间闪一下白底。
+    /// 仅榜单大卡等「同一位置换歌」处开启；默认 false，列表/头像行为不变。
+    var retainPreviousOnUpdate: Bool = false
 
     @State private var image: UIImage?
     @State private var resolved: URL?
@@ -830,7 +833,9 @@ struct CoverImage: View {
         //    → 迷你条继续显示上一首封面。清空与加载绑在同一 task，顺序可靠。
         .task(id: taskKey) {
             // 有缓存图就保留，不先清空占位；无缓存才清掉上一首，避免切页闪一下。
-            if cachedCover == nil { image = nil }
+            // 🔴 v3.0.45：retainPreviousOnUpdate=true 时（榜单大卡换歌）即便无缓存也保留旧图，
+            //    直到新图异步到位再换，杜绝切歌瞬间闪白底。
+            if cachedCover == nil && !retainPreviousOnUpdate { image = nil }
             if let cached = cachedCover { notifyImageReady(cached) }
             await load()
         }

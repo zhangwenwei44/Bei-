@@ -731,7 +731,7 @@ struct PlayerView: View {
             VStack(spacing: 0) {
                 // 顶栏：收起 / 标题 / 更多
                 HStack {
-                    Button { isExpanded = false } label: {
+                    Button { animateOut() } label: {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.white)
@@ -753,43 +753,51 @@ struct PlayerView: View {
                 .padding(.top, win.safeTop + 4)
 
                 // 黑胶 + 唱针
-                ZStack(alignment: .top) {
+                ZStack {
+                    // 🔴 v3.0.45：立体外环——柔和凹陷阴影 + 顶亮底暗高光描边，黑胶居中。
                     Circle()
-                        .stroke(Color.white.opacity(0.07), lineWidth: discD * 0.012)
-                        .frame(width: discD * 1.08, height: discD * 1.08)
+                        .fill(Color.black.opacity(0.22))
+                        .frame(width: discD * 1.12, height: discD * 1.12)
+                        .blur(radius: 12)
+                    Circle()
+                        .stroke(LinearGradient(colors: [Color.white.opacity(0.16),
+                                                        Color.white.opacity(0.02)],
+                                               startPoint: .top, endPoint: .bottom),
+                                lineWidth: discD * 0.016)
+                        .frame(width: discD * 1.06, height: discD * 1.06)
                     neteaseDisc(discD)
-                    // 🔴 v3.0.43：弯臂唱针（贝塞尔弧臂 + 末端唱头盒 + 灰环支点），绕支点落针/抬针。
+                    // 🔴 v3.0.45：唱针落点移到黑色盘面区（封面占 0.62，落点半径约 0.44d）。
                     GeometryReader { g in
                         let w = g.size.width, h = g.size.height
-                        let pivot = CGPoint(x: w * 0.5, y: h * 0.02)
-                        let head = CGPoint(x: w * 0.74, y: h * 0.60)
+                        let pivot = CGPoint(x: w * 0.34, y: h * 0.04)
+                        let head = CGPoint(x: w * 0.92, y: h * 0.58)
                         ZStack {
                             Path { p in
                                 p.move(to: pivot)
                                 p.addQuadCurve(to: head,
-                                               control: CGPoint(x: w * 0.82, y: h * 0.26))
+                                               control: CGPoint(x: w * 0.80, y: h * 0.30))
                             }
                             .stroke(Color.white.opacity(0.9),
                                     style: StrokeStyle(lineWidth: 4, lineCap: .round))
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Color.white.opacity(0.95))
                                 .frame(width: 10, height: 22)
-                                .rotationEffect(.degrees(24))
-                                .position(x: head.x, y: head.y + 8)
+                                .rotationEffect(.degrees(-30))
+                                .position(x: head.x, y: head.y + 6)
                             Circle().fill(Color(white: 0.28))
                                 .frame(width: 20, height: 20).position(pivot)
                             Circle().fill(Color.white.opacity(0.92))
                                 .frame(width: 8, height: 8).position(pivot)
                         }
                     }
-                    .frame(width: discD * 0.62, height: discD * 0.72)
-                    .rotationEffect(.degrees(store.isPlaying ? 15 : 2), anchor: .top)
-                    .offset(x: discD * 0.10, y: -discD * 0.03)
+                    .frame(width: discD * 0.66, height: discD * 0.78)
+                    .rotationEffect(.degrees(store.isPlaying ? 16 : 4), anchor: .top)
+                    .offset(x: discD * 0.10, y: -discD * 0.30)
                     .animation(.easeInOut(duration: 0.5), value: store.isPlaying)
                     .allowsHitTesting(false)
                 }
-                .frame(height: discD * 1.22)
-                .padding(.top, 34)
+                .frame(height: discD * 1.30)
+                .padding(.top, 24)
 
                 Spacer(minLength: 6)
 
@@ -805,14 +813,10 @@ struct PlayerView: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Color.white.opacity(0.10), in: Capsule())
 
-                    MarqueeText(text: song?.cleanTitle ?? "未在播放",
-                                size: 22, weight: .bold, color: .white)
-                    HStack(spacing: 8) {
-                        Text(song?.artist ?? "")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.white.opacity(0.6))
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
+                    // 🔴 v3.0.45：收藏上移到与歌名同一行；去掉歌词按钮；更多改竖三点并上移到歌名行。
+                    HStack(alignment: .center, spacing: 16) {
+                        MarqueeText(text: song?.cleanTitle ?? "未在播放",
+                                    size: 22, weight: .bold, color: .white)
                         Button {
                             if let s = song { _ = LibraryStore.shared.toggleFavorite(s) }
                         } label: {
@@ -820,17 +824,17 @@ struct PlayerView: View {
                                 .font(.system(size: 20))
                                 .foregroundStyle(fav ? Color(red: 0.9, green: 0.3, blue: 0.35) : .white)
                         }
-                        Button { isLyricsPage = true } label: {
-                            Image(systemName: "bubble.right")
-                                .font(.system(size: 20))
-                                .foregroundStyle(.white)
-                        }
                         Button { showMoreMenu = true } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 20))
+                                .rotationEffect(.degrees(90))
                                 .foregroundStyle(.white)
                         }
                     }
+                    Text(song?.artist ?? "")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .lineLimit(1)
                 }
                 .padding(.horizontal, 24)
 
