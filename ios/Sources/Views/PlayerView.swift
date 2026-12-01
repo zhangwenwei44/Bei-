@@ -760,39 +760,38 @@ struct PlayerView: View {
                         .frame(width: discD * 1.12, height: discD * 1.12)
                         .blur(radius: 12)
                     Circle()
-                        .stroke(LinearGradient(colors: [Color.white.opacity(0.16),
-                                                        Color.white.opacity(0.02)],
+                        .stroke(LinearGradient(colors: [Color.white.opacity(0.20),
+                                                        Color.white.opacity(0.05)],
                                                startPoint: .top, endPoint: .bottom),
-                                lineWidth: discD * 0.016)
-                        .frame(width: discD * 1.06, height: discD * 1.06)
+                                lineWidth: discD * 0.03)
+                        .frame(width: discD * 1.0, height: discD * 1.0)
                     neteaseDisc(discD)
-                    // 🔴 v3.0.45：唱针落点移到黑色盘面区（封面占 0.62，落点半径约 0.44d）。
+                    // 🔴 v3.0.46：唱针支点在盘顶偏右、弯臂落向盘面右上黑色区（半径≈0.42d，不压封面）。
                     GeometryReader { g in
                         let w = g.size.width, h = g.size.height
-                        let pivot = CGPoint(x: w * 0.34, y: h * 0.04)
-                        let head = CGPoint(x: w * 0.92, y: h * 0.58)
+                        let pivot = CGPoint(x: w * 0.62, y: h * 0.08)
+                        let head = CGPoint(x: w * 0.76, y: h * 0.20)
                         ZStack {
                             Path { p in
                                 p.move(to: pivot)
                                 p.addQuadCurve(to: head,
-                                               control: CGPoint(x: w * 0.80, y: h * 0.30))
+                                               control: CGPoint(x: w * 0.82, y: h * 0.06))
                             }
-                            .stroke(Color.white.opacity(0.9),
+                            .stroke(Color.white.opacity(0.92),
                                     style: StrokeStyle(lineWidth: 4, lineCap: .round))
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Color.white.opacity(0.95))
-                                .frame(width: 10, height: 22)
-                                .rotationEffect(.degrees(-30))
-                                .position(x: head.x, y: head.y + 6)
-                            Circle().fill(Color(white: 0.28))
-                                .frame(width: 20, height: 20).position(pivot)
-                            Circle().fill(Color.white.opacity(0.92))
+                                .frame(width: 11, height: 24)
+                                .rotationEffect(.degrees(46))
+                                .position(head)
+                            Circle().fill(Color(white: 0.32))
+                                .frame(width: 22, height: 22).position(pivot)
+                            Circle().fill(Color.white.opacity(0.95))
                                 .frame(width: 8, height: 8).position(pivot)
                         }
                     }
-                    .frame(width: discD * 0.66, height: discD * 0.78)
-                    .rotationEffect(.degrees(store.isPlaying ? 16 : 4), anchor: .top)
-                    .offset(x: discD * 0.10, y: -discD * 0.30)
+                    .frame(width: discD * 1.06, height: discD * 1.06)
+                    .rotationEffect(.degrees(store.isPlaying ? 4 : 0), anchor: .top)
                     .animation(.easeInOut(duration: 0.5), value: store.isPlaying)
                     .allowsHitTesting(false)
                 }

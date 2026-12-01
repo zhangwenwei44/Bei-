@@ -3116,7 +3116,7 @@ private struct VinylDisc: View {
                        seed: seed,
                        size: 200, corner: 0,
                        displayWidth: size * 0.56, displayHeight: size * 0.56,
-                       hiRes: true)
+                       hiRes: true, retainPreviousOnUpdate: true)
                 .frame(width: size * 0.56, height: size * 0.56)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
