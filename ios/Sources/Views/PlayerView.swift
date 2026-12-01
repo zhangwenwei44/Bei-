@@ -3320,11 +3320,7 @@ private struct PlayerThemePickerPanel: View {
         }
         .buttonStyle(.plain)
     }
-}
 
-/// 🔴 2026-11-19（二改）：用户要求「预览图左右两边灰色弄掉，直接图片铺满」——
-/// 去掉上一轮的 scaledToFit + 模糊铺底，改回 scaledToFill 单图铺满整个卡片，
-/// 不再有左右灰边。图片已换成 1125×2436 原始高清图，铺满裁切后依然清晰。
     // MARK: - 🔴 v3.0.41 网易云黑胶主题
 
     private func neteaseBody(in contentHeight: CGFloat,
@@ -3544,8 +3540,11 @@ private struct PlayerThemePickerPanel: View {
             }
         }
     }
+}
 
-
+/// 🔴 2026-11-19（二改）：用户要求「预览图左右两边灰色弄掉，直接图片铺满」——
+/// 去掉上一轮的 scaledToFit + 模糊铺底，改回 scaledToFill 单图铺满整个卡片，
+/// 不再有左右灰边。图片已换成 1125×2436 原始高清图，铺满裁切后依然清晰。
 private struct PlayerThemeThumbnail: View {
     let theme: PlayerPageTheme
 
