@@ -471,15 +471,17 @@ struct DiscoverView: View {
             ?? Playlist(id: "kg-rank:\(rankID)", name: title, coverURL: nil,
                         trackCount: 0, creatorName: "酷狗音乐", source: .kugou,
                         kugouRankID: rankID)
-        // 🔴 v3.0.35：封面改用该榜第一首歌的专辑图（榜单自带封面是纯色文字块）。
-        // 🔴 v3.0.36：首曲预览还没回来时退回榜单自身封面，避免一直纯色渐变。
+        // 🔴 v3.0.37：榜单歌曲节点不带直连图（只有 hash/专辑id）。之前退回榜单
+        //    自身封面（纯色文字块）导致 CoverImage 加载成功后再也不走反查 → 永远
+        //    显示文字块。现在首曲存在就传 nil URL + fallbackKeys，让 CoverImage
+        //    按 hash/专辑id 联网反查真实歌曲封面；首曲没回来才显示渐变底。
         let first = rankPreviewSongs[rankID]?.first
         NavigationLink {
             PlaylistDetailView(playlist: pl)
         } label: {
             topEntryCard(title: title, subtitle: subtitle, gradient: gradient,
-                         coverURL: first?.artworkURL ?? pl.coverURL,
-                         fallbackKeys: first?.coverFallbackKeys ?? [pl.id])
+                         coverURL: first?.artworkURL,
+                         fallbackKeys: first?.coverFallbackKeys ?? [])
         }
         .buttonStyle(.plain)
         .overlay(alignment: .bottomTrailing) {
@@ -1366,12 +1368,14 @@ struct DiscoverView: View {
             HStack(alignment: .top, spacing: 14) {
                 // 🔴 v3.0.35：修复唱片被封面完全盖住看不见的问题——唱片右缘露出封面，
                 //    中心圆形标签一半露在封面右侧；唱片仍小于封面。
+                // 🔴 v3.0.37：播放时唱片往左缩进一点、暂停时退出来一点（弹性动画）。
                 ZStack(alignment: .leading) {
                     VinylDisc(size: 108, isSpinning: spinning,
                               coverURL: displaySong?.artworkURL,
                               fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                               seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot")
-                        .offset(x: 70)
+                        .offset(x: spinning ? 52 : 70)
+                        .animation(.easeInOut(duration: 0.5), value: spinning)
                     CoverImage(url: displaySong?.artworkURL,
                                fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                                seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
@@ -3022,54 +3026,40 @@ private struct VinylDisc: View {
     let seed: String
 
     var body: some View {
-        ZStack {
-            groovesLayer
-            // 🔴 v3.0.36：中心封面按 124pt 规格解码（372px），显示仍为小圆——
-            //    之前按 39pt 解码只有 117px，3x 屏上发糊。
-            CoverImage(url: coverURL,
-                       fallbackKeys: fallbackKeys,
-                       seed: seed,
-                       size: 124, corner: 0,
-                       displayWidth: size * 0.36, displayHeight: size * 0.36)
-                .frame(width: size * 0.36, height: size * 0.36)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
+        // 🔴 v3.0.37：中心圆形歌曲封面随唱片一起转动（整盘旋转）；
+        //    封面按 124pt 规格解码缓存，转动重建时也能立刻用缓存图顶上。
+        Group {
+            if isSpinning {
+                TimelineView(.animation) { timeline in
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    let angle = (t * 360.0 / 24.0).truncatingRemainder(dividingBy: 360)
+                    discContent.rotationEffect(.degrees(angle))
+                }
+            } else {
+                discContent
+            }
         }
         .frame(width: size, height: size)
     }
 
-    @ViewBuilder
-    private var groovesLayer: some View {
-        if isSpinning {
-            TimelineView(.animation) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                let angle = (t * 360.0 / 24.0).truncatingRemainder(dividingBy: 360)
-                grooves.rotationEffect(.degrees(angle))
-            }
-        } else {
-            grooves
-        }
-    }
-
-    private var grooves: some View {
+    private var discContent: some View {
         ZStack {
             Circle().fill(Color(white: 0.08))
-            ForEach(Array([0.82, 0.66, 0.5, 0.36]), id: \.self) { fraction in
+            ForEach(Array([0.86, 0.72, 0.58]), id: \.self) { fraction in
                 Circle()
                     .stroke(Color.white.opacity(0.07), lineWidth: 1)
                     .frame(width: size * fraction, height: size * fraction)
             }
-            // 🔴 v3.0.36：同心圆是完全对称的，转起来肉眼看不出在动——
-            //    加两段不对称的高光弧随唱片一起转，播放时转动清晰可见。
-            Circle()
-                .trim(from: 0.06, to: 0.2)
-                .stroke(Color.white.opacity(0.16), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .frame(width: size * 0.9, height: size * 0.9)
-            Circle()
-                .trim(from: 0.52, to: 0.62)
-                .stroke(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                .frame(width: size * 0.58, height: size * 0.58)
-            Circle().fill(Color(white: 0.16)).frame(width: size * 0.36, height: size * 0.36)
+            // 🔴 v3.0.37：中心圆封面改大一圈（0.36 → 0.46）。
+            Circle().fill(Color(white: 0.16)).frame(width: size * 0.46, height: size * 0.46)
+            CoverImage(url: coverURL,
+                       fallbackKeys: fallbackKeys,
+                       seed: seed,
+                       size: 124, corner: 0,
+                       displayWidth: size * 0.46, displayHeight: size * 0.46)
+                .frame(width: size * 0.46, height: size * 0.46)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
         }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
     }
