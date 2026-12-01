@@ -408,9 +408,11 @@ struct DiscoverView: View {
     /// 🔴 v3.0.35：顺序固定为 每日推荐 → 会员热歌榜 → 酷狗飙升榜 → 欧美金曲榜；
     /// 卡片封面用该列表第一首歌的专辑图；右下播放键可直接播放整份列表。
     private var topEntryCards: some View {
-        // 🔴 v3.0.38：播放本列表时封面跟随当前播放歌、播放键切暂停态。
-        let dailyActive = store.queueID == "daily"
-        let dailyDisplay = (dailyActive ? store.current : nil) ?? dailySongs.first
+        // 🔴 v3.0.39：改用「当前播放歌是否属于本列表」判定（之前只比 queueID，
+        //    从详情页播放时 queueID 是歌单 id 而非 "daily"，导致封面不跟随）。
+        let dailyCurrent = store.current.flatMap { cur in dailySongs.first { $0.id == cur.id } }
+        let dailyDisplay = dailyCurrent ?? dailySongs.first
+        let dailyActive = dailyCurrent != nil
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
                 NavigationLink {
@@ -481,9 +483,12 @@ struct DiscoverView: View {
         //    显示文字块。现在首曲存在就传 nil URL + fallbackKeys，让 CoverImage
         //    按 hash/专辑id 联网反查真实歌曲封面；首曲没回来才显示渐变底。
         let first = rankPreviewSongs[rankID]?.first
-        // 🔴 v3.0.38：播放本榜时封面跟随当前播放歌、播放键切暂停态。
-        let active = store.queueID == "feed:\(title)"
-        let display = (active ? store.current : nil) ?? first
+        // 🔴 v3.0.39：判定本榜是否在播——预览命中 / 顶部播放键来源 / 详情页歌单 id
+        //    三者任一即算（详情页播放时 queueID 是 pl.id 而非 "feed:标题"）。
+        let cur = store.current
+        let inPreview = cur.flatMap { c in (rankPreviewSongs[rankID] ?? []).first { $0.id == c.id } }
+        let active = inPreview != nil || store.queueID == "feed:\(title)" || store.queueID == pl.id
+        let display = (active ? cur : nil) ?? first
         NavigationLink {
             PlaylistDetailView(playlist: pl)
         } label: {
@@ -1175,7 +1180,8 @@ struct DiscoverView: View {
             more()
         }
         .padding(.horizontal, 16)
-        .padding(.top, 20)
+        // 🔴 v3.0.39：板块上下间距加大（标题上边距 20 → 30）。
+        .padding(.top, 30)
         .padding(.bottom, 10)
     }
 
@@ -1365,7 +1371,7 @@ struct DiscoverView: View {
                 //    中心圆形标签一半露在封面右侧；唱片仍小于封面。
                 // 🔴 v3.0.37：播放时唱片往左缩进一点、暂停时退出来一点（弹性动画）。
                 ZStack(alignment: .leading) {
-                    VinylDisc(size: 108, isSpinning: spinning,
+                    VinylDisc(size: 116, isSpinning: spinning,
                               coverURL: displaySong?.artworkURL,
                               fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                               seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot")
@@ -1379,7 +1385,7 @@ struct DiscoverView: View {
                 }
                 // 🔴 v3.0.36：frame 显式 leading 对齐——之前默认居中把封面+唱片
                 //    整体往右垫了 27pt，看起来没贴左。
-                .frame(width: 178, height: 124, alignment: .leading)
+                .frame(width: 190, height: 124, alignment: .leading)
 
                 // 🔴 v3.0.33：歌名 / 歌手 / 标签整体右对齐。
                 VStack(alignment: .trailing, spacing: 5) {
@@ -1421,27 +1427,28 @@ struct DiscoverView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    // 🔴 v3.0.38：「更多」按钮移进卡片内、播放键正下方（右对齐）。
-                    NavigationLink {
-                        PlaylistDetailView(
-                            playlist: Playlist(id: "local-douyin", name: "抖音热歌推荐",
-                                               coverURL: nil, trackCount: songs.count,
-                                               creatorName: "Aurora 推荐", source: .kugou),
-                            initialSongs: songs)
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text("更多").font(.system(size: 12))
-                            Image(systemName: "chevron.right").font(.system(size: 10))
-                        }
-                        .foregroundStyle(AppStyle.tertiaryText)
-                    }
-                    .buttonStyle(.plain)
                 }
             }
 
+            // 🔴 v3.0.39：「更多」移到热歌榜/每日更新标签那行、右对齐。
             HStack(spacing: 8) {
                 douyinTagPill("热歌榜")
                 douyinTagPill("每日更新")
+                Spacer(minLength: 0)
+                NavigationLink {
+                    PlaylistDetailView(
+                        playlist: Playlist(id: "local-douyin", name: "抖音热歌推荐",
+                                           coverURL: nil, trackCount: songs.count,
+                                           creatorName: "Aurora 推荐", source: .kugou),
+                        initialSongs: songs)
+                } label: {
+                    HStack(spacing: 2) {
+                        Text("更多").font(.system(size: 12))
+                        Image(systemName: "chevron.right").font(.system(size: 10))
+                    }
+                    .foregroundStyle(AppStyle.tertiaryText)
+                }
+                .buttonStyle(.plain)
             }
 
             Text("当下最火的短视频流行金曲，持续同步短视频热歌榜更新。")
@@ -1501,12 +1508,9 @@ struct DiscoverView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(AppStyle.tertiaryText)
                 .frame(width: 24)
-            Text(song.cleanTitle)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(AppStyle.primaryText)
-                .lineLimit(1)
+            // 🔴 v3.0.39：长歌名改歌名同款跑马灯（占满中间剩余宽度，超长横向滚动）。
+            MarqueeText(text: song.cleanTitle, size: 15, weight: .medium, color: AppStyle.primaryText)
             douyinTagRow(song: song, showSource: false)
-            Spacer(minLength: 0)
             Button {
                 _ = library.toggleFavorite(song)
                 Haptics.light()
@@ -3049,7 +3053,8 @@ private struct VinylDisc: View {
     private var discContent: some View {
         ZStack {
             Circle().fill(Color(white: 0.08))
-            ForEach(Array([0.9, 0.78, 0.66]), id: \.self) { fraction in
+            // 🔴 v3.0.39：纹路圆线三条改两条。
+            ForEach(Array([0.88, 0.72]), id: \.self) { fraction in
                 Circle()
                     .stroke(Color.white.opacity(0.07), lineWidth: 1)
                     .frame(width: size * fraction, height: size * fraction)
