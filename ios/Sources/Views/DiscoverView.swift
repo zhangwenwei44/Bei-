@@ -175,9 +175,9 @@ struct DiscoverView: View {
                             } else if selectedTab != .recommend {
                                 searchEntry
                             }
-                            // 🔴 v2.9.9：横幅广告自动轮播（仅在推荐 Tab）
+                            // 🔴 v3.0.34：原横幅广告移除，改成图片样式的大入口卡片。
                             if selectedTab == .recommend {
-                                adBanner
+                                topEntryCards
                                 // 🔴 v2.9.10：横幅广告下方入口栏（下载 / MV / 排行榜 / 歌单广场 / 实验室）
                                 entryBar
                             }
@@ -404,11 +404,105 @@ struct DiscoverView: View {
         .padding(.bottom, 12)
     }
 
-    // MARK: 🔴 2026-11-12 横幅广告轮播
+    // MARK: 🔴 v3.0.34 顶部入口大卡片（替代原横幅广告）
 
-    /// 轮播状态与计时器都关在 AdBannerCarousel 里（见文件末尾）。
-    /// 父页面每 4 秒不再重算，主页滚动 / 冷启动明显更稳。
-    private var adBanner: some View { AdBannerCarousel() }
+    /// 每日推荐 / 榜单推荐 / 会员热歌 / 酷狗飙升榜 四张图片式大卡，横向横滑。
+    private var topEntryCards: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                NavigationLink {
+                    PlaylistDetailView(
+                        playlist: Playlist(id: "local-daily", name: "每日推荐",
+                                           coverURL: dailySongs.first?.artworkURL,
+                                           trackCount: dailySongs.count,
+                                           creatorName: "Aurora 推荐", source: .kugou),
+                        initialSongs: dailySongs)
+                } label: {
+                    topEntryCard(title: "每日推荐", subtitle: "今日限定好歌推荐",
+                                 gradient: [Color(red: 0.16, green: 0.20, blue: 0.42),
+                                            Color(red: 0.08, green: 0.10, blue: 0.24)],
+                                 coverURL: dailySongs.first?.artworkURL,
+                                 fallbackKeys: dailySongs.first?.coverFallbackKeys ?? [])
+                }
+                .buttonStyle(.plain)
+
+                Button { selectedTab = .ranks } label: {
+                    topEntryCard(title: "榜单推荐", subtitle: "官方热门榜单",
+                                 gradient: [Color(red: 0.95, green: 0.35, blue: 0.42),
+                                            Color(red: 0.80, green: 0.20, blue: 0.30)])
+                }
+                .buttonStyle(.plain)
+
+                rankEntryCard(rankID: "35811", title: "会员热歌", subtitle: "会员专享好歌",
+                              gradient: [Color(red: 0.45, green: 0.30, blue: 0.75),
+                                         Color(red: 0.28, green: 0.18, blue: 0.55)])
+                rankEntryCard(rankID: "6666", title: "酷狗飙升榜", subtitle: "飙升最快新歌",
+                              gradient: [Color(red: 0.95, green: 0.55, blue: 0.25),
+                                         Color(red: 0.85, green: 0.35, blue: 0.15)])
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private func rankEntryCard(rankID: String, title: String, subtitle: String,
+                               gradient: [Color]) -> some View {
+        if let pl = feed.topLists.first(where: { $0.kugouRankID == rankID }) {
+            NavigationLink {
+                PlaylistDetailView(playlist: pl)
+            } label: {
+                topEntryCard(title: title, subtitle: subtitle, gradient: gradient,
+                             coverURL: pl.coverURL, fallbackKeys: [pl.id])
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button { selectedTab = .ranks } label: {
+                topEntryCard(title: title, subtitle: subtitle, gradient: gradient)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func topEntryCard(title: String, subtitle: String, gradient: [Color],
+                              coverURL: URL? = nil, fallbackKeys: [String] = []) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            if let coverURL {
+                CoverImage(url: coverURL, fallbackKeys: fallbackKeys, seed: title,
+                           size: 150, corner: 0, displayWidth: 150, displayHeight: 186)
+                LinearGradient(colors: [Color.black.opacity(0.05), Color.black.opacity(0.55)],
+                               startPoint: .center, endPoint: .bottom)
+            } else {
+                LinearGradient(colors: gradient,
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
+            }
+            .padding(12)
+            HStack {
+                Spacer()
+                VStack {
+                    Spacer()
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.black.opacity(0.75))
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(0.92)))
+                }
+                .padding(10)
+            }
+        }
+        .frame(width: 150, height: 186)
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
 
     // MARK: 🔴 v2.9.10 横幅广告下方入口栏
 
@@ -1341,20 +1435,20 @@ struct DiscoverView: View {
         let isActive = currentInList != nil
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                // 🔴 v3.0.33：唱片右移露出中心标签；封面在左。
+                // 🔴 v3.0.34：唱片左对齐、缩小；大封面尺寸不变；中心标签为圆形。
                 ZStack(alignment: .leading) {
-                    VinylDisc(size: 124, isSpinning: spinning,
+                    VinylDisc(size: 108, isSpinning: spinning,
                               coverURL: displaySong?.artworkURL,
                               fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                               seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot")
-                        .offset(x: 60)
+                        .offset(x: 12)
                     CoverImage(url: displaySong?.artworkURL,
                                fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                                seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
                                size: 124, corner: 5)
                         .frame(width: 124, height: 124)
                 }
-                .frame(width: 184, height: 124)
+                .frame(width: 140, height: 124)
 
                 // 🔴 v3.0.33：歌名 / 歌手 / 标签整体右对齐。
                 VStack(alignment: .trailing, spacing: 5) {
@@ -2509,84 +2603,6 @@ struct DiscoverView: View {
     }
 }
 
-// MARK: - 🔴 2026-11-12 横幅轮播（独立子视图）
-
-/// 轮播状态 + 4 秒计时器都关在这个视图里。
-///
-/// 以前 `@State adIndex` / `Timer.publish(...).autoconnect()` 挂在 DiscoverView 上，
-/// 每 4 秒一次 `withAnimation` 会让**整页 body** 重算：十几个推荐板块、
-/// 歌手 A–Z 全量分组排序、ScrollViewReader 里几百个懒加载子视图全部跟着失效，
-/// 真机上就表现成「主页有时候会卡死 / 滑动掉帧」。
-/// 现在重算范围只剩横幅自己，父页面只在切 Tab / 数据到达时才刷新。
-private struct AdBannerCarousel: View {
-    @ObservedObject private var bannerConfig = BannerConfig.shared
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var adIndex = 0
-    private let adTimer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        // 🔴 2026-11-15：默认只保留 1 张横幅（实验室可自行「添加」更多）。
-        let imgs: [UIImage?] = bannerConfig.effectiveImages.isEmpty
-            ? [nil] : bannerConfig.effectiveImages
-        let count = imgs.count
-        let h = (UIScreen.main.bounds.width - 32) * 7 / 16 // 16:7
-        return TabView(selection: $adIndex) {
-            ForEach(Array(imgs.indices), id: \.self) { i in
-                bannerImage(at: i, in: imgs)
-                    .tag(i)
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .frame(height: h)
-        // 🔴 v3.0.15：横幅圆角与头像 / 入口图标 / 歌曲封面统一为 5
-        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .overlay(alignment: .bottomTrailing) { dots(count: count) }
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-        .onReceive(adTimer) { _ in
-            // 🔴 2026-11-13：App 退到后台 / 页面已不在前台时别再驱动 TabView 翻页。
-            //    新系统（用户反馈 iOS 27）在后台收到 withAnimation 时更容易触发
-            //    布局重入；前台外一律跳过，回前台后由下一次 tick 自然恢复。
-            guard scenePhase == .active, count > 1 else { return }
-            let cur = min(adIndex, count - 1)
-            withAnimation(.easeInOut(duration: 0.4)) {
-                adIndex = (cur + 1) % count
-            }
-        }
-        // 云端 / 本机换图后张数可能变少，把越界 selection 拉回来，避免空白页。
-        .onChange(of: count) { newCount in
-            if adIndex >= newCount { adIndex = 0 }
-        }
-    }
-
-    /// 右下角自定义页码点：当前页长条、其余圆点。
-    private func dots(count: Int) -> some View {
-        HStack(spacing: 5) {
-            ForEach(0..<count, id: \.self) { i in
-                Capsule()
-                    .fill(i == adIndex ? Color.white : Color.white.opacity(0.5))
-                    .frame(width: i == adIndex ? 14 : 6, height: 6)
-            }
-        }
-        .padding(6)
-        .background(Capsule().fill(Color.black.opacity(0.28)))
-        .padding(.trailing, 10)
-        .padding(.bottom, 10)
-    }
-
-    /// 优先自定义 / 云端图；该位置没图时回退 Assets 默认图（按奇偶循环）。
-    private func bannerImage(at index: Int, in imgs: [UIImage?]) -> some View {
-        let fallback = (index % 2 == 0) ? "BannerAd1" : "BannerAd2"
-        return Group {
-            if let ui = imgs[index] {
-                Image(uiImage: ui).resizable().scaledToFill()
-            } else {
-                Image(fallback).resizable().scaledToFill()
-            }
-        }
-    }
-}
 
 // MARK: - Tab 枚举
 
@@ -3076,8 +3092,9 @@ private struct VinylDisc: View {
             CoverImage(url: coverURL,
                        fallbackKeys: fallbackKeys,
                        seed: seed,
-                       size: size * 0.34, corner: size * 0.06)
-                .frame(width: size * 0.34, height: size * 0.34)
+                       size: size * 0.36, corner: 0)
+                .frame(width: size * 0.36, height: size * 0.36)
+                .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
         }
         .frame(width: size, height: size)
@@ -3104,7 +3121,7 @@ private struct VinylDisc: View {
                     .stroke(Color.white.opacity(0.07), lineWidth: 1)
                     .frame(width: size * fraction, height: size * fraction)
             }
-            Circle().fill(Color(white: 0.16)).frame(width: size * 0.34, height: size * 0.34)
+            Circle().fill(Color(white: 0.16)).frame(width: size * 0.36, height: size * 0.36)
         }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
     }
