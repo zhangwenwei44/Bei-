@@ -451,6 +451,41 @@ struct ProfileView: View {
                 headerText("播放")
             }
 
+            // 🔴 v3.0.35：主页小入口卡片移除后，「下载 / 实验室」入口收进设置页。
+            Section {
+                NavigationLink {
+                    DownloadCenterView()
+                } label: {
+                    Label {
+                        Text("下载中心")
+                    } icon: {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(AppStyle.secondaryText)
+                    }
+                }
+                NavigationLink {
+                    LabView()
+                } label: {
+                    Label {
+                        Text("实验室")
+                    } icon: {
+                        if let img = UIImage(named: "LabIcon") {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 18, height: 18)
+                        } else {
+                            Image(systemName: "flask")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(AppStyle.secondaryText)
+                        }
+                    }
+                }
+            } header: {
+                headerText("工具")
+            }
+
             Section {
                 Button {
                     sheet = .update

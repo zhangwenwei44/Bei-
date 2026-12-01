@@ -176,10 +176,9 @@ struct DiscoverView: View {
                                 searchEntry
                             }
                             // 🔴 v3.0.34：原横幅广告移除，改成图片样式的大入口卡片。
+                            // 🔴 v3.0.35：下方小入口卡片移除，下载/实验室入口移入设置页。
                             if selectedTab == .recommend {
                                 topEntryCards
-                                // 🔴 v2.9.10：横幅广告下方入口栏（下载 / MV / 排行榜 / 歌单广场 / 实验室）
-                                entryBar
                             }
                         }
                         tabContent
@@ -406,7 +405,8 @@ struct DiscoverView: View {
 
     // MARK: 🔴 v3.0.34 顶部入口大卡片（替代原横幅广告）
 
-    /// 每日推荐 / 榜单推荐 / 会员热歌 / 酷狗飙升榜 四张图片式大卡，横向横滑。
+    /// 🔴 v3.0.35：顺序固定为 每日推荐 → 会员热歌榜 → 酷狗飙升榜 → 欧美金曲榜；
+    /// 卡片封面用该列表第一首歌的专辑图；右下播放键可直接播放整份列表。
     private var topEntryCards: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
@@ -425,42 +425,83 @@ struct DiscoverView: View {
                                  fallbackKeys: dailySongs.first?.coverFallbackKeys ?? [])
                 }
                 .buttonStyle(.plain)
-
-                Button { selectedTab = .ranks } label: {
-                    topEntryCard(title: "榜单推荐", subtitle: "官方热门榜单",
-                                 gradient: [Color(red: 0.95, green: 0.35, blue: 0.42),
-                                            Color(red: 0.80, green: 0.20, blue: 0.30)])
+                .overlay(alignment: .bottomTrailing) {
+                    entryPlayButton { playDailyEntry() }
                 }
-                .buttonStyle(.plain)
 
-                rankEntryCard(rankID: "35811", title: "会员热歌", subtitle: "会员专享好歌",
+                rankEntryCard(rankID: "35811", title: "会员热歌榜", subtitle: "会员专享好歌",
                               gradient: [Color(red: 0.45, green: 0.30, blue: 0.75),
                                          Color(red: 0.28, green: 0.18, blue: 0.55)])
                 rankEntryCard(rankID: "6666", title: "酷狗飙升榜", subtitle: "飙升最快新歌",
                               gradient: [Color(red: 0.95, green: 0.55, blue: 0.25),
                                          Color(red: 0.85, green: 0.35, blue: 0.15)])
+                rankEntryCard(rankID: "33166", title: "欧美金曲榜", subtitle: "欧美流行金曲",
+                              gradient: [Color(red: 0.95, green: 0.35, blue: 0.42),
+                                         Color(red: 0.80, green: 0.20, blue: 0.30)])
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
+        }
+        // 榜单卡片封面取首曲专辑图 → 先把这 3 个榜的前 3 首预览拉回来。
+        .task(id: feed.topLists.map(\.id)) {
+            let pls = ["35811", "6666", "33166"].compactMap { rid in
+                feed.topLists.first { $0.kugouRankID == rid }
+            }
+            await loadRankPreviews(for: pls)
         }
     }
 
     @ViewBuilder
     private func rankEntryCard(rankID: String, title: String, subtitle: String,
                                gradient: [Color]) -> some View {
-        if let pl = feed.topLists.first(where: { $0.kugouRankID == rankID }) {
-            NavigationLink {
-                PlaylistDetailView(playlist: pl)
-            } label: {
-                topEntryCard(title: title, subtitle: subtitle, gradient: gradient,
-                             coverURL: pl.coverURL, fallbackKeys: [pl.id])
-            }
-            .buttonStyle(.plain)
-        } else {
-            Button { selectedTab = .ranks } label: {
-                topEntryCard(title: title, subtitle: subtitle, gradient: gradient)
-            }
-            .buttonStyle(.plain)
+        let pl = feed.topLists.first(where: { $0.kugouRankID == rankID })
+            ?? Playlist(id: "kg-rank:\(rankID)", name: title, coverURL: nil,
+                        trackCount: 0, creatorName: "酷狗音乐", source: .kugou,
+                        kugouRankID: rankID)
+        // 🔴 v3.0.35：封面改用该榜第一首歌的专辑图（榜单自带封面是纯色文字块）。
+        let first = rankPreviewSongs[rankID]?.first
+        NavigationLink {
+            PlaylistDetailView(playlist: pl)
+        } label: {
+            topEntryCard(title: title, subtitle: subtitle, gradient: gradient,
+                         coverURL: first?.artworkURL,
+                         fallbackKeys: first?.coverFallbackKeys ?? [])
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottomTrailing) {
+            entryPlayButton { playRankEntry(rankID: rankID, title: title) }
+        }
+    }
+
+    /// 卡片右下角的圆形播放键（独立 Button，盖在 NavigationLink 上可直接点按）。
+    private func entryPlayButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "play.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.black.opacity(0.75))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.white.opacity(0.92)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(10)
+    }
+
+    private func playDailyEntry() {
+        guard !dailySongs.isEmpty else { return }
+        store.setQueueOrigin(id: "daily", title: "每日推荐")
+        store.play(dailySongs, startAt: 0)
+        Haptics.soft()
+    }
+
+    private func playRankEntry(rankID: String, title: String) {
+        Haptics.soft()
+        Task { @MainActor in
+            let songs = (try? await KugouClient.shared.rankSongs(rankID: rankID, limit: 100))
+                ?? rankPreviewSongs[rankID] ?? []
+            guard !songs.isEmpty else { return }
+            store.setQueueOrigin(id: "feed:\(title)", title: title)
+            store.play(songs, startAt: 0)
         }
     }
 
@@ -487,138 +528,10 @@ struct DiscoverView: View {
                     .lineLimit(1)
             }
             .padding(12)
-            HStack {
-                Spacer()
-                VStack {
-                    Spacer()
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.black.opacity(0.75))
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(Color.white.opacity(0.92)))
-                }
-                .padding(10)
-            }
+            .padding(.trailing, 44)
         }
         .frame(width: 150, height: 186)
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-    }
-
-    // MARK: 🔴 v2.9.10 横幅广告下方入口栏
-
-    /// 入口栏入口（🔴 v2.9.11：移除 MV，保留 下载 / 排行榜 / 歌单广场 / 实验室）。
-    private enum DiscoverEntry: String, CaseIterable {
-        case download, ranking, square, source, lab
-        var title: String {
-            switch self {
-            case .download: return "下载"
-            case .ranking: return "排行榜"
-            case .square: return "歌单广场"
-            case .source: return "音源"
-            case .lab: return "实验室"
-            }
-        }
-        var icon: String {
-            switch self {
-            case .download: return "arrow.down.circle.fill"
-            case .ranking: return "trophy.fill"
-            case .square: return "music.note.list"
-            case .source: return "waveform"
-            case .lab: return "flask.fill"
-            }
-        }
-        /// 🔴 v2.9.11：主符号在用户系统上不存在时的备选（`Image(systemName:)` 找不到会静默渲染空白）。
-        /// 排行榜的 `trophy.fill` 在部分系统上缺失 → 用户只看到一个空的黄色方块。
-        var iconFallback: String {
-            switch self {
-            case .download: return "arrow.down.circle"
-            case .ranking: return "trophy"
-            case .square: return "music.note.list"
-            case .source: return "waveform"
-            case .lab: return "flask"
-            }
-        }
-        var color: Color {
-            switch self {
-            case .download: return Color(red: 0.20, green: 0.78, blue: 0.42)
-            case .ranking: return Color(red: 0.98, green: 0.70, blue: 0.20)
-            case .square: return Color(red: 0.30, green: 0.60, blue: 0.95)
-            case .source: return Color(red: 0.15, green: 0.75, blue: 0.65)
-            case .lab: return Color(red: 0.60, green: 0.42, blue: 0.92)
-            }
-        }
-    }
-
-    /// 🔴 v2.9.11：实验室入口**对所有人可见**（用户要求保留按钮），
-    /// 但点进去必须**验证管理员账号密码**才能进管理面板（LabView 里把关）。
-    /// 之前所有人都能看到并点进「实验室」（里面只判"有没有登录云账号"），
-    /// 结果别人登录后把管理员的云端横幅换掉了（2026-11-01 真实事故）。
-
-    private var entryBar: some View {
-        // 🔴 v2.9.13：入口行与横幅「一样宽」——左右各 16pt，
-        // 4 个入口按剩余空间均分，间距自动加大铺满整行（不再挤在左边）。
-        let n = CGFloat(DiscoverEntry.allCases.count)
-        let total = UIScreen.main.bounds.width - 32 // 与横幅一致：左右各 16
-        let gap = max(10, (total - n * 50) / (n - 1)) // 50 = 图标方块边长
-        return HStack(spacing: gap) {
-            ForEach(DiscoverEntry.allCases, id: \.self) { entry in
-                entryItem(entry)
-            }
-        }
-        .frame(width: total, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-    }
-
-    @ViewBuilder
-    private func entryItem(_ entry: DiscoverEntry) -> some View {
-        switch entry {
-        case .download, .ranking, .source, .lab:
-            NavigationLink { destination(for: entry) } label: { entryLabel(entry) }
-                .buttonStyle(.plain)
-        case .square:
-            Button { selectedTab = .playlists } label: { entryLabel(entry) }
-                .buttonStyle(.plain)
-        }
-    }
-
-    private func entryLabel(_ entry: DiscoverEntry) -> some View {
-        VStack(spacing: 6) {
-        ZStack {
-            // 🔴 v2.9.15：所有入口统一浅色圆角方块背景（实验室也加上，与旁边按钮一致）
-            // 🔴 v3.0.15：圆角与横幅 / 头像 / 歌曲封面统一为 5
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(entry.color.opacity(0.16))
-            if entry == .lab, let img = UIImage(named: "LabIcon") {
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 36, height: 36)
-                } else {
-                    // 🔴 v2.9.11：用 SafeIcon，符号不存在时自动换备选，不会渲染成空白方块
-                    SafeIcon(systemName: entry.icon,
-                             fallback: entry.iconFallback,
-                             font: .system(size: 20, weight: .semibold),
-                             foreground: entry.color)
-                }
-            }
-            .frame(width: 50, height: 50)
-            Text(entry.title)
-                .font(.system(size: 12))
-                .foregroundStyle(AppStyle.primaryText)
-        }
-            .frame(width: 50) // 🔴 v2.9.13：与图标同宽，保证首尾图标与横幅左右边缘对齐
-        }
-
-    @ViewBuilder
-    private func destination(for entry: DiscoverEntry) -> some View {
-        switch entry {
-        case .download: DownloadCenterView()
-        case .ranking: RankingsView()
-        case .source: SourceSettingsView().kugouNavigationBarBackground()
-        case .lab: LabView()
-        default: EmptyView()
-        }
     }
 
     /// 歌单页搜索框：输入关键词搜酷狗歌单（/api/v3/search/special），清空回到推荐流
@@ -1435,20 +1348,21 @@ struct DiscoverView: View {
         let isActive = currentInList != nil
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                // 🔴 v3.0.34：唱片左对齐、缩小；大封面尺寸不变；中心标签为圆形。
+                // 🔴 v3.0.35：修复唱片被封面完全盖住看不见的问题——唱片右缘露出封面，
+                //    中心圆形标签一半露在封面右侧；唱片仍小于封面。
                 ZStack(alignment: .leading) {
                     VinylDisc(size: 108, isSpinning: spinning,
                               coverURL: displaySong?.artworkURL,
                               fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                               seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot")
-                        .offset(x: 12)
+                        .offset(x: 70)
                     CoverImage(url: displaySong?.artworkURL,
                                fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                                seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
                                size: 124, corner: 5)
                         .frame(width: 124, height: 124)
                 }
-                .frame(width: 140, height: 124)
+                .frame(width: 178, height: 124)
 
                 // 🔴 v3.0.33：歌名 / 歌手 / 标签整体右对齐。
                 VStack(alignment: .trailing, spacing: 5) {
