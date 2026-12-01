@@ -512,12 +512,20 @@ struct DiscoverView: View {
     /// 🔴 v3.0.38：本列表播放中显示暂停图标。
     private func entryPlayButton(isPlaying: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.black.opacity(0.75))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(Color.white.opacity(0.92)))
-                .contentShape(Circle())
+            // 🔴 v3.0.41：播放中改跳动均衡器柱动效（网易云同款），不再用暂停图标。
+            Group {
+                if isPlaying {
+                    EqualizerBars(isPlaying: true, color: Color.black.opacity(0.75),
+                                  barWidth: 2, maxHeight: 12)
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.black.opacity(0.75))
+                }
+            }
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(Color.white.opacity(0.92)))
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .padding(10)
@@ -1406,17 +1414,16 @@ struct DiscoverView: View {
                     CoverImage(url: displaySong?.artworkURL,
                                fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                                seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
-                               size: 124, corner: 5)
+                               size: 200, corner: 5, hiRes: true)
                         .frame(width: 124, height: 124)
                 }
                 .frame(width: 190, height: 124, alignment: .leading)
 
                 VStack(alignment: .trailing, spacing: 5) {
-                    Text(displaySong?.cleanTitle ?? sourceTitle)
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(AppStyle.primaryText)
-                        .lineLimit(1)
-                        .multilineTextAlignment(.trailing)
+                    // 🔴 v3.0.41：长歌名改跑马灯（右对齐），不再截断出三点。
+                    MarqueeText(text: displaySong?.cleanTitle ?? sourceTitle,
+                                size: 17, weight: .bold, color: AppStyle.primaryText,
+                                alignment: .trailing)
                     if let artist = displaySong?.artist, !artist.isEmpty {
                         Text(artist)
                             .font(.system(size: 13))
@@ -3088,24 +3095,27 @@ private struct VinylDisc: View {
 
     private var discContent: some View {
         ZStack {
-            Circle().fill(Color(white: 0.08))
-            // 🔴 v3.0.40：外圈加一条边缘线，让唱片轮廓更圆更清晰。
+            // 🔴 v3.0.41：外圈柔和光晕 + 阴影，让唱片边缘更圆润不发硬。
             Circle()
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                .stroke(Color.white.opacity(0.06), lineWidth: 3)
+                .frame(width: size * 0.985, height: size * 0.985)
+            Circle().fill(Color(white: 0.08))
+            Circle()
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
                 .frame(width: size * 0.96, height: size * 0.96)
-            // 🔴 v3.0.40：三条纹路圆线等间距（0.84/0.72/0.60）。
-            ForEach(Array([0.84, 0.72, 0.60]), id: \.self) { fraction in
+            // 🔴 v3.0.41：细密纹路（网易云同款多圈细纹），等间距。
+            ForEach(Array(stride(from: 0.62, through: 0.92, by: 0.05)), id: \.self) { fraction in
                 Circle()
-                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                    .stroke(Color.white.opacity(0.05), lineWidth: 0.6)
                     .frame(width: size * fraction, height: size * fraction)
             }
-            // 🔴 v3.0.38：中心圆封面再改大一圈（0.46 → 0.56）。
             Circle().fill(Color(white: 0.16)).frame(width: size * 0.56, height: size * 0.56)
             CoverImage(url: coverURL,
                        fallbackKeys: fallbackKeys,
                        seed: seed,
-                       size: 124, corner: 0,
-                       displayWidth: size * 0.56, displayHeight: size * 0.56)
+                       size: 200, corner: 0,
+                       displayWidth: size * 0.56, displayHeight: size * 0.56,
+                       hiRes: true)
                 .frame(width: size * 0.56, height: size * 0.56)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))

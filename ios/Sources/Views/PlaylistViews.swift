@@ -134,15 +134,20 @@ struct PlaylistDetailView: View {
         playlist.coverURL ?? displaySongs.first?.artworkURL
     }
 
+    /// 🔴 v3.0.41：榜单歌曲节点无直连图 → 用首曲 hash/专辑id 反查，修顶图空白。
+    private var heroFallbackKeys: [String] {
+        displaySongs.first?.coverFallbackKeys ?? [playlist.id]
+    }
+
     var body: some View {
         ImmersiveSongListContainer(
             state: headerState,
             // 🔴 歌曲异步加载完 URL 才出现 → 用身份串让大图浮层刷新一次 rootView。
-            heroKey: "\(heroURL?.absoluteString ?? "-")|\(playlist.name)|\(displaySongs.count)",
+            heroKey: "\(heroURL?.absoluteString ?? "-")|\(heroFallbackKeys.joined(separator: ","))|\(playlist.name)|\(displaySongs.count)",
             hero: {
                 ImmersiveCoverHero(
                     url: heroURL,
-                    fallbackKeys: [playlist.id],
+                    fallbackKeys: heroFallbackKeys,
                     seed: playlist.name,
                     title: playlist.name,
                     subtitle: playlist.creatorName.isEmpty ? nil : playlist.creatorName,

@@ -1553,6 +1553,38 @@ struct NowPlayingCoverBars: View {
     }
 }
 
+/// 🔴 v3.0.41：推荐大卡播放键的「播放中」动效——四根跳动的均衡器柱（网易云同款），
+///    不带蒙层，可放在白色圆钮上（传深色）。暂停时柱子回落静止。
+struct EqualizerBars: View {
+    var isPlaying: Bool = true
+    var color: Color = .white
+    var barWidth: CGFloat = 2.5
+    var maxHeight: CGFloat = 13
+    @State private var animate = false
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule()
+                    .fill(color)
+                    .frame(width: barWidth,
+                           height: (isPlaying && animate) ? maxHeight * CGFloat([0.6, 1.0, 0.75, 0.9][i]) : maxHeight * 0.35)
+                    .animation(
+                        isPlaying
+                            ? .easeInOut(duration: 0.48)
+                                .repeatForever(autoreverses: true)
+                                .delay(Double(i) * 0.14)
+                            : .easeOut(duration: 0.18),
+                        value: animate)
+            }
+        }
+        .frame(height: maxHeight, alignment: .bottom)
+        .allowsHitTesting(false)
+        .onAppear { animate = isPlaying }
+        .onChange(of: isPlaying) { playing in animate = playing }
+    }
+}
+
 // MARK: - 歌曲行
 
 /// 统一 VIP 标签：默认白字 + 淡白半透明底（小圆角、无图标、无边框）。
@@ -2308,6 +2340,8 @@ struct MarqueeText: View {
     var size: CGFloat = 15
     var weight: Font.Weight = .medium
     var color: Color = AppStyle.primaryText
+    /// 🔴 v3.0.41：短文本时的对齐方式（榜单大卡标题右对齐用）。
+    var alignment: Alignment = .leading
     @Environment(\.colorScheme) private var colorScheme
 
     private var uiFont: UIFont {
@@ -2328,7 +2362,7 @@ struct MarqueeText: View {
                        color: UIColor(color),
                        colorScheme: colorScheme)
             .frame(height: uiFont.lineHeight + 1)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: alignment)
     }
 }
 
