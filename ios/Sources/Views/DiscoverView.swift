@@ -1338,27 +1338,24 @@ struct DiscoverView: View {
         let currentInList = store.current.flatMap { cur in songs.first(where: { $0.id == cur.id }) }
         let displaySong = currentInList ?? songs.first
         let spinning = store.isPlaying && currentInList != nil
-        let metaParts: [String] = {
-            guard let s = displaySong else { return [] }
-            return s.tags + [s.source.title]
-        }()
+        let isActive = currentInList != nil
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                // 🔴 v3.0.31：封面左移一点；唱片中心也嵌歌曲封面。
+                // 🔴 v3.0.32：封面再往左移；唱片中心嵌歌曲封面。
                 ZStack(alignment: .leading) {
                     VinylDisc(size: 128, isSpinning: spinning,
                               coverURL: displaySong?.artworkURL,
                               fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                               seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot")
-                        .offset(x: 32)
+                        .offset(x: 28)
                     CoverImage(url: displaySong?.artworkURL,
                                fallbackKeys: displaySong?.coverFallbackKeys ?? [],
                                seed: displaySong.map { "\($0.artist)-\($0.title)" } ?? "douyin-hot",
                                size: 128, corner: 5)
                         .frame(width: 128, height: 128)
-                        .offset(x: -4)
+                        .offset(x: -8)
                 }
-                .frame(width: 156, height: 128)
+                .frame(width: 148, height: 128)
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(displaySong?.cleanTitle ?? "抖音热歌推荐")
@@ -1371,21 +1368,24 @@ struct DiscoverView: View {
                             .foregroundStyle(AppStyle.secondaryText)
                             .lineLimit(1)
                     }
-                    // 🔴 v3.0.31：原「每日更新·短视频热歌榜」改为歌曲标签（VIP/格式）+ 音源。
-                    if !metaParts.isEmpty {
-                        Text(metaParts.joined(separator: " · "))
-                            .font(.system(size: 12))
-                            .foregroundStyle(AppStyle.tertiaryText)
-                            .lineLimit(1)
+                    // 🔴 v3.0.32：信息行改用播放页同款 VIP/音质/音源小标签。
+                    if let ds = displaySong {
+                        douyinTagRow(song: ds, showSource: true)
                     }
                     Spacer(minLength: 12)
                     // 🔴 v3.0.30：播放键从右上角挪到标题区下方（右对齐）。
+                    // 🔴 v3.0.32：本列表歌曲播放中显示暂停键，点按切换播放/暂停。
                     HStack {
                         Spacer(minLength: 0)
                         Button {
-                            playDouyinAll(songs)
+                            if isActive {
+                                store.toggle()
+                            } else {
+                                playDouyinAll(songs)
+                            }
+                            Haptics.soft()
                         } label: {
-                            Image(systemName: "play.fill")
+                            Image(systemName: isActive && store.isPlaying ? "pause.fill" : "play.fill")
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: 48, height: 48)
@@ -1426,7 +1426,7 @@ struct DiscoverView: View {
             }
         }
         .padding(16)
-        .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 
     private func douyinTagPill(_ text: String) -> some View {
@@ -1436,6 +1436,25 @@ struct DiscoverView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(AppStyle.surfaceHigh, in: Capsule())
+    }
+
+    /// 🔴 v3.0.32：VIP / 音质格式 / 音源标签，复用播放页同款 VIPTag / QualityTag / SourceTag。
+    private static let audioExts: Set<String> =
+        ["MP3", "FLAC", "APE", "WAV", "OGG", "AAC", "M4A", "WMA", "ALAC"]
+
+    @ViewBuilder
+    private func douyinTagRow(song: Song, showSource: Bool) -> some View {
+        HStack(spacing: 6) {
+            if song.tags.contains("VIP") {
+                VIPTag(textColor: AppStyle.secondaryText)
+            }
+            if let ext = song.tags.first(where: { Self.audioExts.contains($0) }) {
+                QualityTag(title: ext, tint: AppStyle.secondaryText)
+            }
+            if showSource {
+                SourceTag(title: song.source.title)
+            }
+        }
     }
 
     /// 卡片内前 3 首预览行：排名 + 歌名 + 标签 + 收藏心；点行播放，点心切换收藏。
@@ -1450,14 +1469,7 @@ struct DiscoverView: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(AppStyle.primaryText)
                 .lineLimit(1)
-            if let badge = song.tags.first {
-                Text(badge)
-                    .font(.system(size: 10))
-                    .foregroundStyle(AppStyle.accent)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(AppStyle.accent.opacity(0.12), in: Capsule())
-            }
+            douyinTagRow(song: song, showSource: false)
             Spacer(minLength: 0)
             Button {
                 _ = library.toggleFavorite(song)
@@ -3047,6 +3059,8 @@ private struct SourceStatusBadge: View {
 /// 🔴 v3.0.30：抖音卡片封面右侧的半屏黑胶唱片。
 /// 播放本列表歌曲时由 TimelineView 驱动匀速转动（24 秒一圈）；暂停/非本列表歌曲时静止。
 /// 🔴 v3.0.31：唱片中心标签也嵌入当前歌曲封面。
+/// 🔴 v3.0.32：中心封面放在转动层之外（静态），避免 TimelineView 每帧重建把封面加载
+///    `.task` 反复取消导致中心图一直显示不出来；唱纹/底色层随唱片转动。
 private struct VinylDisc: View {
     let size: CGFloat
     let isSpinning: Bool
@@ -3055,21 +3069,31 @@ private struct VinylDisc: View {
     let seed: String
 
     var body: some View {
-        Group {
-            if isSpinning {
-                TimelineView(.animation) { timeline in
-                    let t = timeline.date.timeIntervalSinceReferenceDate
-                    let angle = (t * 360.0 / 24.0).truncatingRemainder(dividingBy: 360)
-                    discBody.rotationEffect(.degrees(angle))
-                }
-            } else {
-                discBody
-            }
+        ZStack {
+            groovesLayer
+            CoverImage(url: coverURL,
+                       fallbackKeys: fallbackKeys,
+                       seed: seed,
+                       size: size * 0.28, corner: size * 0.05)
+                .frame(width: size * 0.28, height: size * 0.28)
         }
         .frame(width: size, height: size)
     }
 
-    private var discBody: some View {
+    @ViewBuilder
+    private var groovesLayer: some View {
+        if isSpinning {
+            TimelineView(.animation) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                let angle = (t * 360.0 / 24.0).truncatingRemainder(dividingBy: 360)
+                grooves.rotationEffect(.degrees(angle))
+            }
+        } else {
+            grooves
+        }
+    }
+
+    private var grooves: some View {
         ZStack {
             Circle().fill(Color(white: 0.08))
             ForEach(Array([0.82, 0.66, 0.5, 0.36]), id: \.self) { fraction in
@@ -3078,11 +3102,6 @@ private struct VinylDisc: View {
                     .frame(width: size * fraction, height: size * fraction)
             }
             Circle().fill(Color(white: 0.16)).frame(width: size * 0.28, height: size * 0.28)
-            CoverImage(url: coverURL,
-                       fallbackKeys: fallbackKeys,
-                       seed: seed,
-                       size: size * 0.28, corner: size * 0.05)
-                .frame(width: size * 0.28, height: size * 0.28)
         }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
     }
