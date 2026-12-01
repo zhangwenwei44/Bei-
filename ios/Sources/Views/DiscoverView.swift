@@ -408,7 +408,10 @@ struct DiscoverView: View {
     /// 🔴 v3.0.35：顺序固定为 每日推荐 → 会员热歌榜 → 酷狗飙升榜 → 欧美金曲榜；
     /// 卡片封面用该列表第一首歌的专辑图；右下播放键可直接播放整份列表。
     private var topEntryCards: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        // 🔴 v3.0.38：播放本列表时封面跟随当前播放歌、播放键切暂停态。
+        let dailyActive = store.queueID == "daily"
+        let dailyDisplay = (dailyActive ? store.current : nil) ?? dailySongs.first
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
                 NavigationLink {
                     PlaylistDetailView(
@@ -421,12 +424,14 @@ struct DiscoverView: View {
                     topEntryCard(title: "每日推荐", subtitle: "今日限定好歌推荐",
                                  gradient: [Color(red: 0.16, green: 0.20, blue: 0.42),
                                             Color(red: 0.08, green: 0.10, blue: 0.24)],
-                                 coverURL: dailySongs.first?.artworkURL,
-                                 fallbackKeys: dailySongs.first?.coverFallbackKeys ?? [])
+                                 coverURL: dailyDisplay?.artworkURL,
+                                 fallbackKeys: dailyDisplay?.coverFallbackKeys ?? [])
                 }
                 .buttonStyle(.plain)
                 .overlay(alignment: .bottomTrailing) {
-                    entryPlayButton { playDailyEntry() }
+                    entryPlayButton(isPlaying: dailyActive && store.isPlaying) {
+                        if dailyActive { store.toggle() } else { playDailyEntry() }
+                    }
                 }
 
                 rankEntryCard(rankID: "35811", title: "会员热歌榜", subtitle: "会员专享好歌",
@@ -476,23 +481,29 @@ struct DiscoverView: View {
         //    显示文字块。现在首曲存在就传 nil URL + fallbackKeys，让 CoverImage
         //    按 hash/专辑id 联网反查真实歌曲封面；首曲没回来才显示渐变底。
         let first = rankPreviewSongs[rankID]?.first
+        // 🔴 v3.0.38：播放本榜时封面跟随当前播放歌、播放键切暂停态。
+        let active = store.queueID == "feed:\(title)"
+        let display = (active ? store.current : nil) ?? first
         NavigationLink {
             PlaylistDetailView(playlist: pl)
         } label: {
             topEntryCard(title: title, subtitle: subtitle, gradient: gradient,
-                         coverURL: first?.artworkURL,
-                         fallbackKeys: first?.coverFallbackKeys ?? [])
+                         coverURL: display?.artworkURL,
+                         fallbackKeys: display?.coverFallbackKeys ?? [])
         }
         .buttonStyle(.plain)
         .overlay(alignment: .bottomTrailing) {
-            entryPlayButton { playRankEntry(rankID: rankID, title: title) }
+            entryPlayButton(isPlaying: active && store.isPlaying) {
+                if active { store.toggle() } else { playRankEntry(rankID: rankID, title: title) }
+            }
         }
     }
 
     /// 卡片右下角的圆形播放键（独立 Button，盖在 NavigationLink 上可直接点按）。
-    private func entryPlayButton(action: @escaping () -> Void) -> some View {
+    /// 🔴 v3.0.38：本列表播放中显示暂停图标。
+    private func entryPlayButton(isPlaying: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: "play.fill")
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.black.opacity(0.75))
                 .frame(width: 30, height: 30)
@@ -535,15 +546,10 @@ struct DiscoverView: View {
                 LinearGradient(colors: gradient,
                                startPoint: .topLeading, endPoint: .bottomTrailing)
             }
+            // 🔴 v3.0.38：标题/副标题改用歌名同款跑马灯，太长时横向滚动不再截断。
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .lineLimit(1)
+                MarqueeText(text: title, size: 15, weight: .bold, color: .white)
+                MarqueeText(text: subtitle, size: 10, weight: .regular, color: .white.opacity(0.8))
             }
             .padding(10)
             .padding(.trailing, 40)
@@ -1334,19 +1340,8 @@ struct DiscoverView: View {
     ///    标签、简介、前 3 首预览（排名 + 歌名 + 收藏心），底部歌曲数/时长与分页点；数据 100 首。
     private var douyinSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("抖音热歌推荐") {
-                NavigationLink {
-                    PlaylistDetailView(
-                        playlist: Playlist(id: "local-douyin", name: "抖音热歌推荐",
-                                           coverURL: nil, trackCount: douyinSongs.count,
-                                           creatorName: "Aurora 推荐", source: .kugou),
-                        initialSongs: douyinSongs)
-                } label: {
-                    HStack(spacing: 2) { Text("更多").font(.system(size: 12)); Image(systemName: "chevron.right").font(.system(size: 10)) }
-                        .foregroundStyle(AppStyle.tertiaryText)
-                }
-                .buttonStyle(.plain)
-            }
+            // 🔴 v3.0.38：「更多」从板块标题右侧移进卡片内播放键下方。
+            sectionHeader("抖音热歌推荐") { EmptyView() }
 
             if douyinSongs.isEmpty {
                 SlideCardsSkeleton()
@@ -1426,6 +1421,21 @@ struct DiscoverView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    // 🔴 v3.0.38：「更多」按钮移进卡片内、播放键正下方（右对齐）。
+                    NavigationLink {
+                        PlaylistDetailView(
+                            playlist: Playlist(id: "local-douyin", name: "抖音热歌推荐",
+                                               coverURL: nil, trackCount: songs.count,
+                                               creatorName: "Aurora 推荐", source: .kugou),
+                            initialSongs: songs)
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text("更多").font(.system(size: 12))
+                            Image(systemName: "chevron.right").font(.system(size: 10))
+                        }
+                        .foregroundStyle(AppStyle.tertiaryText)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
 
@@ -1470,18 +1480,12 @@ struct DiscoverView: View {
             .background(AppStyle.surfaceHigh, in: Capsule())
     }
 
-    /// 🔴 v3.0.32：VIP / 音质格式 / 音源标签，复用播放页同款 VIPTag / QualityTag / SourceTag。
-    private static let audioExts: Set<String> =
-        ["MP3", "FLAC", "APE", "WAV", "OGG", "AAC", "M4A", "WMA", "ALAC"]
-
+    /// 🔴 v3.0.38：移除 MP3/音质格式标签，只保留 VIP + 音源标签。
     @ViewBuilder
     private func douyinTagRow(song: Song, showSource: Bool) -> some View {
         HStack(spacing: 6) {
             if song.tags.contains("VIP") {
                 VIPTag(textColor: AppStyle.secondaryText)
-            }
-            if let ext = song.tags.first(where: { Self.audioExts.contains($0) }) {
-                QualityTag(title: ext, tint: AppStyle.secondaryText)
             }
             if showSource {
                 SourceTag(title: song.source.title)
@@ -3045,19 +3049,19 @@ private struct VinylDisc: View {
     private var discContent: some View {
         ZStack {
             Circle().fill(Color(white: 0.08))
-            ForEach(Array([0.86, 0.72, 0.58]), id: \.self) { fraction in
+            ForEach(Array([0.9, 0.78, 0.66]), id: \.self) { fraction in
                 Circle()
                     .stroke(Color.white.opacity(0.07), lineWidth: 1)
                     .frame(width: size * fraction, height: size * fraction)
             }
-            // 🔴 v3.0.37：中心圆封面改大一圈（0.36 → 0.46）。
-            Circle().fill(Color(white: 0.16)).frame(width: size * 0.46, height: size * 0.46)
+            // 🔴 v3.0.38：中心圆封面再改大一圈（0.46 → 0.56）。
+            Circle().fill(Color(white: 0.16)).frame(width: size * 0.56, height: size * 0.56)
             CoverImage(url: coverURL,
                        fallbackKeys: fallbackKeys,
                        seed: seed,
                        size: 124, corner: 0,
-                       displayWidth: size * 0.46, displayHeight: size * 0.46)
-                .frame(width: size * 0.46, height: size * 0.46)
+                       displayWidth: size * 0.56, displayHeight: size * 0.56)
+                .frame(width: size * 0.56, height: size * 0.56)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
         }
