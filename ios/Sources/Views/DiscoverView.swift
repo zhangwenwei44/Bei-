@@ -949,8 +949,8 @@ struct DiscoverView: View {
             // 🔴 v2.9.7(二)：用户要求「新歌推荐」下面加回「经典推荐」，
             // 经典推荐下面再加「DJ推荐」，然后才接「歌单推荐」→「专辑推荐」→「榜单推荐」。
             bigCardsGrid
-            // v3.0.52 定位版：临时关闭两个新板块以排查启动闪退（函数定义保留，稍后逐个恢复）。
-            // newExpressSection
+            // v3.0.53 二分定位：恢复「新歌速递」(纯本地数据)，仍关闭带网络搜索的「听某歌手的人也在听」继续排查闪退来源。
+            newExpressSection
             // artistGuessSection
             classicSection
             djSection

@@ -769,13 +769,13 @@ struct PlayerView: View {
                     // 🔴 v3.0.46：唱针支点在盘顶偏右、弯臂落向盘面右上黑色区（半径≈0.42d，不压封面）。
                     GeometryReader { g in
                         let w = g.size.width, h = g.size.height
-                        // 🔴 v3.0.50：支点再上移；唱头改长方形；落点随播放切换（播放落盘内黑区 / 暂停落盘外）；播放时唱头处沿切向叠加流光划过特效。
+                        // 🔴 v3.0.53：落点两态拉大（播放落盘面内右上黑区 / 暂停甩到盘右外侧）；流光重做为落点处光晕脉冲+短高光微扫，不再飞出击中盘面外。
                         let playing = store.isPlaying
                         let pivot = CGPoint(x: w * 0.52, y: h * -0.06)
-                        let headOn = CGPoint(x: w * 0.66, y: h * 0.30)
-                        let headOff = CGPoint(x: w * 0.96, y: h * 0.24)
+                        let headOn = CGPoint(x: w * 0.80, y: h * 0.30)
+                        let headOff = CGPoint(x: w * 1.20, y: h * 0.20)
                         let head = playing ? headOn : headOff
-                        let ctrl = CGPoint(x: (pivot.x + head.x) / 2 + w * 0.04,
+                        let ctrl = CGPoint(x: (pivot.x + head.x) / 2 + w * 0.03,
                                            y: (pivot.y + head.y) / 2)
                         let armAng = Darwin.atan2(head.y - pivot.y, head.x - pivot.x)
                         let tanAng = armAng + .pi / 2
@@ -801,24 +801,30 @@ struct PlayerView: View {
                                 .frame(width: 22, height: 22).position(pivot)
                             Circle().fill(Color.white.opacity(0.95))
                                 .frame(width: 8, height: 8).position(pivot)
+                            // 播放时落点处「唱片反光」流光：光晕脉冲 + 沿切向的短高光来回微扫，限制在落点附近。
                             if playing {
                                 TimelineView(.animation) { tl in
                                     let t = tl.date.timeIntervalSinceReferenceDate
-                                    let cyc = (t * 0.9).truncatingRemainder(dividingBy: 1.0)
+                                    let cyc = (t * 0.8).truncatingRemainder(dividingBy: 1.0)
                                     let glide = Darwin.sin(cyc * .pi)
-                                    let sweep = (glide - 0.5) * 64
-                                    let ox = Darwin.cos(tanAng) * sweep
-                                    let oy = Darwin.sin(tanAng) * sweep
-                                    Rectangle()
-                                        .fill(LinearGradient(colors: [.clear,
-                                                                      Color.white.opacity(0.9),
-                                                                      .clear],
-                                                             startPoint: .leading, endPoint: .trailing))
-                                        .frame(width: 52, height: 3.5)
-                                        .opacity(0.35 + 0.65 * glide)
-                                        .blur(radius: 0.6)
-                                        .rotationEffect(.degrees(tanAng))
-                                        .position(x: head.x + ox, y: head.y + oy)
+                                    let ox = Darwin.cos(tanAng) * (glide - 0.5) * 18
+                                    let oy = Darwin.sin(tanAng) * (glide - 0.5) * 18
+                                    ZStack {
+                                        Circle()
+                                            .fill(RadialGradient(colors: [Color.white.opacity(0.55),
+                                                                           Color.white.opacity(0.0)],
+                                                                  center: .center, startRadius: 0, endRadius: 18))
+                                            .frame(width: 36, height: 36)
+                                            .opacity(0.35 + 0.55 * glide)
+                                            .position(head)
+                                        Capsule()
+                                            .fill(LinearGradient(colors: [.clear, Color.white.opacity(0.8), .clear],
+                                                                 startPoint: .leading, endPoint: .trailing))
+                                            .frame(width: 26, height: 2.5)
+                                            .opacity(0.4 + 0.5 * glide)
+                                            .rotationEffect(.degrees(tanAng))
+                                            .position(x: head.x + ox, y: head.y + oy)
+                                    }
                                 }
                             }
                         }
@@ -828,7 +834,7 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
                 }
                 .frame(height: discD * 1.30)
-                .padding(.top, 70)
+                .padding(.top, 52)
 
                 Spacer(minLength: 0)
 
@@ -873,6 +879,9 @@ struct PlayerView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 26)
 
+                // 🔴 v3.0.53：进度与控件之间加弹性 Spacer，使歌曲名/歌手/收藏/更多/进度整体贴盘上移，播放控件由底部 Spacer 锚定沉底不动。
+                Spacer(minLength: 24)
+
                 // 传输控件
                 HStack(spacing: 44) {
                     Button { store.step(-1) } label: {
@@ -891,8 +900,8 @@ struct PlayerView: View {
                             .foregroundStyle(.white)
                     }
                 }
-                .padding(.top, 24)
-                Spacer(minLength: win.safeBottom + 6)
+                .padding(.top, 12)
+                Spacer(minLength: win.safeBottom + 36)
             }
         }
         .frame(width: win.size.width, height: win.size.height)
