@@ -719,7 +719,7 @@ struct PlayerView: View {
     private func neteaseBody(in contentHeight: CGFloat,
                              win: (size: CGSize, safeTop: CGFloat, safeBottom: CGFloat),
                              screen: CGRect) -> some View {
-        let discD = min(win.size.width * 0.82, 340)
+        let discD = min(win.size.width * 0.74, 300)
         let song = store.current
         let fav = song.map { LibraryStore.shared.isFavorite($0) } ?? false
         return ZStack {
@@ -769,23 +769,29 @@ struct PlayerView: View {
                     // 🔴 v3.0.46：唱针支点在盘顶偏右、弯臂落向盘面右上黑色区（半径≈0.42d，不压封面）。
                     GeometryReader { g in
                         let w = g.size.width, h = g.size.height
-                        // 支点在盘外正上方偏右、唱头落在盘面右上黑色区（半径≈0.42d，不压封面）。
-                        let pivot = CGPoint(x: w * 0.61, y: h * 0.04)
-                        let head = CGPoint(x: w * 0.83, y: h * 0.27)
+                        // 🔴 v3.0.48：照官方图重画唱针——支点居中偏右、臂上半竖直末端右斜，唱头带刻线贴盘面右上黑区。
+                        let pivot = CGPoint(x: w * 0.52, y: h * 0.05)
+                        let head = CGPoint(x: w * 0.90, y: h * 0.37)
                         ZStack {
                             Path { p in
                                 p.move(to: pivot)
                                 p.addQuadCurve(to: head,
-                                               control: CGPoint(x: w * 0.80, y: h * 0.10))
+                                               control: CGPoint(x: w * 0.58, y: h * 0.30))
                             }
                             .stroke(Color.white.opacity(0.92),
                                     style: StrokeStyle(lineWidth: 4, lineCap: .round))
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Color.white.opacity(0.95))
-                                .frame(width: 11, height: 22)
-                                .rotationEffect(.degrees(18))
-                                .position(x: head.x, y: head.y + 6)
-                            Circle().fill(Color(white: 0.32))
+                                .frame(width: 12, height: 22)
+                                .overlay(
+                                    VStack(spacing: 4) {
+                                        Rectangle().fill(Color(white: 0.55)).frame(width: 8, height: 2)
+                                        Rectangle().fill(Color(white: 0.55)).frame(width: 8, height: 2)
+                                    }
+                                )
+                                .rotationEffect(.degrees(60))
+                                .position(head)
+                            Circle().fill(Color(white: 0.30))
                                 .frame(width: 22, height: 22).position(pivot)
                             Circle().fill(Color.white.opacity(0.95))
                                 .frame(width: 8, height: 8).position(pivot)
