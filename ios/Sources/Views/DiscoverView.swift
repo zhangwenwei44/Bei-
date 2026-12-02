@@ -949,9 +949,9 @@ struct DiscoverView: View {
             // 🔴 v2.9.7(二)：用户要求「新歌推荐」下面加回「经典推荐」，
             // 经典推荐下面再加「DJ推荐」，然后才接「歌单推荐」→「专辑推荐」→「榜单推荐」。
             bigCardsGrid
-            // v3.0.50: 猜你喜欢下面新增 新歌速递 + 按收藏歌手推荐 两板块（横排歌曲行样式）。
-            newExpressSection
-            artistGuessSection
+            // v3.0.52 定位版：临时关闭两个新板块以排查启动闪退（函数定义保留，稍后逐个恢复）。
+            // newExpressSection
+            // artistGuessSection
             classicSection
             djSection
             userPlaylistSection
