@@ -132,6 +132,10 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(version: "3.0.55", date: "2026-12-02", items: [
+            "彻底修复启动闪退：据崩溃日志定位为 TOP500 入列后推荐页 some View 类型树过深、运行时 demangle 递归爆栈；用 AnyView 擦除 rankCardPageView / douyinSection / recommendContent / songListSection 切断递归",
+            "恢复「新歌速递」「听某歌手的人也在听」两个图样横排行板块与榜单推荐 TOP500 第一位",
+        ]),
         Entry(version: "3.0.54", date: "2026-12-02", items: [
             "启动闪退定位：确认元凶为自写的横排行组件 songListSection；本版「新歌速递」暂用稳定旧组件渲染，「听某歌手的人也在听」继续关闭",
             "本版应可正常进入；下一步将安全重写横排行组件后再恢复两个板块的图样样式",

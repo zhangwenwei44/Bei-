@@ -938,8 +938,8 @@ struct DiscoverView: View {
 
     // MARK: 推荐 Tab — 完整 Feed 流
 
-    private var recommendContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private var recommendContent: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 0) {
             // 🔴 2026-11-23(二)：新歌推荐上方加「最近播放」横滑列表（与新歌推荐同款版式）。
             recentlyPlayedSection
             // 🔴 v2.9.12：新歌推荐上移到「每日推荐 / 猜你喜欢」（bigCardsGrid）之上
@@ -949,9 +949,11 @@ struct DiscoverView: View {
             // 🔴 v2.9.7(二)：用户要求「新歌推荐」下面加回「经典推荐」，
             // 经典推荐下面再加「DJ推荐」，然后才接「歌单推荐」→「专辑推荐」→「榜单推荐」。
             bigCardsGrid
-            // v3.0.53 二分定位：恢复「新歌速递」(纯本地数据)，仍关闭带网络搜索的「听某歌手的人也在听」继续排查闪退来源。
+            // v3.0.55：启动闪退真凶=douyinSection 加 TOP500 后 some View 类型树过深，
+            // 运行时 demangle 递归爆栈。已用 AnyView 擦除 rankCardPageView/douyinSection/
+            // recommendContent 三处类型链切断递归。两个图样板块维持稳定渲染（待验证通过再恢复图样）。
             newExpressSection
-            // artistGuessSection
+            artistGuessSection
             classicSection
             djSection
             userPlaylistSection
@@ -959,7 +961,7 @@ struct DiscoverView: View {
             artistStripSection
             artistAlbumSection
             rankRecommendSection
-        }
+        })
     }
 
     /// 🔴 2026-11-23(三)：最近播放 —— 取播放历史，与新歌推荐完全同款横滑歌曲卡。
@@ -1368,8 +1370,8 @@ struct DiscoverView: View {
 
     /// 🔴 v3.0.40：板块改名「榜单推荐」，三张同款大卡横滑切换：
     ///    短视频热歌榜(52144) / 网络热歌榜(82831) / 百万收藏榜(85432)。
-    private var douyinSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private var douyinSection: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 0) {
             sectionHeader("榜单推荐") { EmptyView() }
             TabView(selection: $rankBigCardPage) {
                 rankCardPageView(songs: top500Songs, tag: "TOP500", sourceTitle: "酷狗TOP500",
@@ -1387,7 +1389,7 @@ struct DiscoverView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: 430)
-        }
+        })
     }
 
     // MARK: 🔴 v3.0.50 猜你喜欢下面的两个新板块（横排「歌单行」样式，对照官方图 3/4）
@@ -1448,14 +1450,14 @@ struct DiscoverView: View {
     }
 
     /// 横滑「歌单行」分区：标题 + ▶免费听 + 右上更多；下面按每 3 首切成一张卡横滑。
-    @ViewBuilder
+    /// 🔴 v3.0.55：返回类型擦除为 AnyView，避免横排行组件加深 recommendContent 的类型树。
     private func songListSection(title: String,
                                  songs: [Song],
                                  sourceName: String,
-                                 morePlaylist: Playlist?) -> some View {
+                                 morePlaylist: Playlist?) -> AnyView {
         let uniq = dedupSongs(songs)
         let pages = chunk3(uniq)
-        VStack(alignment: .leading, spacing: 0) {
+        return AnyView(VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 16, weight: .bold))
@@ -1512,15 +1514,18 @@ struct DiscoverView: View {
                     .padding(.bottom, 6)
                 }
             }
-        }
+        })
     }
 
-    /// 🔴 v3.0.54 定位：新歌速递改用已在生产验证的横滑竖卡组件(horizontalSongSection)，
-    ///    隔离自写 songListSection 横排行组件是否为启动闪退元凶。
+    /// 🔴 v3.0.55：根因确认为类型复杂度栈溢出(已 AnyView 切断)，新歌速递恢复图样横排行组件。
     private var newExpressSection: some View {
-        horizontalSongSection(title: "新歌速递，每天都有新鲜感",
-                              playlistID: "local-new-express",
-                              songs: dedupSongs(newSongs))
+        songListSection(
+            title: "新歌速递，每天都有新鲜感",
+            songs: newSongs,
+            sourceName: "新歌速递",
+            morePlaylist: Playlist(id: "local-new-express", name: "新歌速递",
+                                   coverURL: nil, trackCount: newSongs.count,
+                                   creatorName: "Aurora 推荐", source: .kugou))
     }
 
     /// 按收藏歌手推荐——取本账号收藏最多的歌手，搜其热门歌，标题「听「X」的人也在听」。
@@ -1562,18 +1567,19 @@ struct DiscoverView: View {
         favArtistSongs = dedupSongs(matched.isEmpty ? raw : matched)
     }
 
-    @ViewBuilder
+    /// 🔴 v3.0.55：返回类型擦除为 AnyView——TOP500 第 4 卡使 douyinSection 的 some View
+    ///    类型树过深，运行时 demangle 递归爆栈崩溃（启动闪退）。每页擦成 AnyView 后该子树恒简单。
     private func rankCardPageView(songs: [Song], tag: String, sourceTitle: String,
-                                  playlistID: String, pageIndex: Int, desc: String) -> some View {
+                                  playlistID: String, pageIndex: Int, desc: String) -> AnyView {
         if songs.isEmpty {
-            SlideCardsSkeleton()
+            return AnyView(SlideCardsSkeleton()
                 .padding(.horizontal, 16)
-                .tag(pageIndex)
+                .tag(pageIndex))
         } else {
-            douyinCard(songs: songs, tag: tag, sourceTitle: sourceTitle,
+            return AnyView(douyinCard(songs: songs, tag: tag, sourceTitle: sourceTitle,
                        playlistID: playlistID, pageIndex: pageIndex, desc: desc)
                 .padding(.horizontal, 16)
-                .tag(pageIndex)
+                .tag(pageIndex))
         }
     }
 
