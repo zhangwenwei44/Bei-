@@ -1160,7 +1160,8 @@ struct DiscoverView: View {
                          hasShadow: false)
             .frame(width: size, height: size)
             .offset(x: 148 - size + albumDiscPeek)
-            .animation(.spring(response: 0.34, dampingFraction: 0.8), value: pair?.id)    }
+            .animation(.spring(response: 0.34, dampingFraction: 0.8), value: pair?.id)
+    }
 
     /// 正方形播放器卡：当前专辑封面 + 底部歌名/歌手 + 播放暂停键。
     private func artistAlbumPlayerCard(_ pair: ArtistAlbum?) -> some View {
@@ -1237,20 +1238,23 @@ struct DiscoverView: View {
                 // 🔴 2026-11-10：加载菊花 → 按真实卡片版式摆灰色占位块 + 匀速扫光。
                 SlideCardsSkeleton()
             } else {
-                HStack(alignment: .top, spacing: 8) {
-                    ZStack(alignment: .topLeading) {
+                // 🔴 v3.0.65：改成叠层——
+                //    · 黑胶列铺满整行，首张的位置从「播放器 + 露出的黑胶」之后开始，
+                //      但裁剪边在整行最左边，所以滑出去的唱片能一直滑到播放器/黑胶下面才被遮住，
+                //      不再在播放位外面就被切断；
+                //    · 黑胶（含露出的那张）统一垂直居中在 148 高的卡片区里。
+                ZStack(alignment: .topLeading) {
+                    artistAlbumVinylRow(others, leadingInset: 148 + albumDiscPeek + 8)
+                        .zIndex(1)
+                    ZStack(alignment: .leading) {
                         // 露出的黑胶画在卡片下层 → 吸附进来后从播放器右边缘露出半张。
                         artistAlbumPeekDisc(current)
                         artistAlbumPlayerCard(current)
                     }
-                    // 宽度含露出量：右侧列从这里之后才开始排，不会压到露出的黑胶。
-                    .frame(width: 148 + albumDiscPeek, height: 148, alignment: .topLeading)
+                    .frame(width: 148, height: 148, alignment: .leading)
                     .zIndex(2)
-                    // 🔴 v3.0.64：窗口宽度 = 一张黑胶，滑到哪儿都是一整张，不再出现半张。
-                    artistAlbumVinylRow(others)
-                        .frame(width: albumDiscSize, height: 148, alignment: .topLeading)
-                        .zIndex(1)
                 }
+                .frame(height: 148)
                 .padding(.horizontal, 16)
                 .onChange(of: current?.id) { _ in
                     vinylIndex = 0
@@ -1261,7 +1265,7 @@ struct DiscoverView: View {
     }
 
     /// 右侧黑胶滑动列：拖动离播放器最近的那张会吸附进去（不是点击才切）。
-    private func artistAlbumVinylRow(_ others: [ArtistAlbum]) -> some View {
+    private func artistAlbumVinylRow(_ others: [ArtistAlbum], leadingInset: CGFloat) -> some View {
         let size: CGFloat = albumDiscSize
         let step: CGFloat = size + 12
         return GeometryReader { geo in
@@ -1270,7 +1274,9 @@ struct DiscoverView: View {
                     artistAlbumVinylOnly(pair, size: size)
                 }
             }
-            .frame(width: geo.size.width, height: size, alignment: .leading)
+            .padding(.leading, leadingInset)
+            // 垂直居中在 148 高的卡片区里（与露出的那张、播放器卡同一中线）。
+            .frame(height: 148, alignment: .center)
             .offset(x: -CGFloat(min(vinylIndex, max(0, others.count - 1))) * step + vinylDrag)
             .animation(.spring(response: 0.32, dampingFraction: 0.82), value: vinylIndex)
             .gesture(
@@ -1288,7 +1294,7 @@ struct DiscoverView: View {
                     }
             )
         }
-        .frame(height: size)
+        .frame(height: 148)
         .clipped()
     }
 
