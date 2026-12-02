@@ -1127,16 +1127,31 @@ struct DiscoverView: View {
     /// 一张卡：一位热门歌手 + 他的一张专辑。
     /// 🔴 v3.0.60：首张改成「正方形播放器」，后面的专辑做成黑胶唱片；点后面的唱片会把它
     /// 🔴 v3.0.61：黑胶只保留盘面（不带封面图、不带歌名/歌手名），点一下也吸附进播放器。
-    private func artistAlbumVinylOnly(_ pair: ArtistAlbum) -> some View {
-        VinylDisc(size: 100, isSpinning: false,
+    private func artistAlbumVinylOnly(_ pair: ArtistAlbum, size: CGFloat) -> some View {
+        VinylDisc(size: size, isSpinning: false,
                   coverURL: pair.album.coverURL,
                   fallbackKeys: pair.album.albumID.isEmpty ? [] : ["al:\(pair.album.albumID)"],
-                  seed: pair.album.name)
-            .frame(width: 100, height: 100)
+                  seed: pair.album.name,
+                  hasShadow: false)
+            .frame(width: size, height: size)
             .contentShape(Circle())
             .onTapGesture {
                 Task { await absorbArtistAlbum(pair) }
             }
+    }
+
+    /// 🔴 v3.0.62：吸附进播放器的那张黑胶——半张露在播放器右边缘外面，播放时整盘转动
+    ///    （与「榜单推荐」大卡的黑胶一致）。画在播放器卡片下层，看起来就是滑进卡里。
+    private func artistAlbumPeekDisc(_ pair: ArtistAlbum?) -> some View {
+        let spinning = pair != nil && albumPlayerPair?.id == pair?.id && store.isPlaying
+        return VinylDisc(size: 124, isSpinning: spinning,
+                         coverURL: pair?.album.coverURL,
+                         fallbackKeys: (pair?.album.albumID ?? "").isEmpty ? [] : ["al:\(pair!.album.albumID)"],
+                         seed: pair?.album.name ?? "hot-album",
+                         hasShadow: false)
+            .frame(width: 124, height: 124)
+            .offset(x: 62)
+            .animation(.spring(response: 0.34, dampingFraction: 0.8), value: pair?.id)
     }
 
     /// 正方形播放器卡：当前专辑封面 + 底部歌名/歌手 + 播放暂停键。
@@ -1181,6 +1196,20 @@ struct DiscoverView: View {
             .overlay(alignment: .topLeading) {
                 if isLoadingAlbumPlayer {
                     ProgressView().scaleEffect(0.8).padding(8).tint(.white)
+                } else if isThis, let cur = store.current, !cur.title.isEmpty {
+                    // 🔴 v3.0.62：播放器卡上直接显示「正在播放的歌曲名」。
+                    HStack(spacing: 4) {
+                        Image(systemName: store.isPlaying ? "waveform" : "pause.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(cur.title)
+                            .font(.system(size: 10, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(Color.black.opacity(0.42), in: Capsule())
+                    .padding(6)
                 }
             }
             .contentShape(Rectangle())
@@ -1200,9 +1229,15 @@ struct DiscoverView: View {
                 // 🔴 2026-11-10：加载菊花 → 按真实卡片版式摆灰色占位块 + 匀速扫光。
                 SlideCardsSkeleton()
             } else {
-                HStack(alignment: .top, spacing: 14) {
-                    artistAlbumPlayerCard(current)
+                HStack(alignment: .top, spacing: 8) {
+                    ZStack(alignment: .trailing) {
+                        // 半张黑胶画在卡片下层 → 吸附进来后从播放器右边缘露一半。
+                        artistAlbumPeekDisc(current)
+                        artistAlbumPlayerCard(current)
+                    }
+                    .zIndex(2)
                     artistAlbumVinylRow(others)
+                        .zIndex(1)
                 }
                 .padding(.horizontal, 16)
                 .onChange(of: current?.id) { _ in
@@ -1215,11 +1250,12 @@ struct DiscoverView: View {
 
     /// 右侧黑胶滑动列：拖动离播放器最近的那张会吸附进去（不是点击才切）。
     private func artistAlbumVinylRow(_ others: [ArtistAlbum]) -> some View {
-        let step: CGFloat = 112
+        let size: CGFloat = 124
+        let step: CGFloat = size + 10
         return GeometryReader { _ in
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ForEach(others) { pair in
-                    artistAlbumVinylOnly(pair)
+                    artistAlbumVinylOnly(pair, size: size)
                 }
             }
             .offset(x: -CGFloat(min(vinylIndex, max(0, others.count - 1))) * step + vinylDrag)
@@ -1239,7 +1275,7 @@ struct DiscoverView: View {
                     }
             )
         }
-        .frame(height: 104)
+        .frame(height: size)
         .clipped()
     }
 
@@ -3553,6 +3589,9 @@ private struct VinylDisc: View {
     let coverURL: URL?
     let fallbackKeys: [String]
     let seed: String
+    /// 🔴 v3.0.62：推荐页「热门歌手专辑」的黑胶不要投影（投影会在浅色底上糊出一块
+    ///    方形色块，用户说的「方形灰色背景」）。默认 true，其它调用点不变。
+    var hasShadow: Bool = true
 
     var body: some View {
         // 🔴 v3.0.37：中心圆形歌曲封面随唱片一起转动（整盘旋转）；
@@ -3598,6 +3637,6 @@ private struct VinylDisc: View {
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
         }
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+        .shadow(color: hasShadow ? .black.opacity(0.18) : .clear, radius: 6, y: 3)
     }
 }
