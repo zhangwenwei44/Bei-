@@ -128,56 +128,68 @@ struct ListRowsSkeleton: View {
     }
 }
 
-/// 首页首屏骨架：banner + 5 个圆形功能入口 + 两个板块标题 + 一行横滑卡片，
-/// 完全按推荐 Tab 的真实结构摆位。替换原来的 `LoadingRow()`（菊花 + 「加载中…」）。
+/// 首页首屏骨架：🔴 v3.0.60 跟着推荐页新版块顺序重排 ——
+/// 「新歌速递」横滑小卡 →「榜单推荐」大卡 →「猜你喜欢」横滑卡。
+/// 旧版骨架还是 banner + 圆形入口 + 两排小卡，和现在的真实结构完全对不上，会先闪错版式。
 struct FeedSkeleton: View {
     var body: some View {
         SkeletonShimmer {
             VStack(alignment: .leading, spacing: 0) {
-                SkeletonBlock(width: 343, height: 150, corner: 14)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-
-                HStack(spacing: 0) {
-                    ForEach(0..<5, id: \.self) { _ in
-                        VStack(spacing: 8) {
-                            SkeletonBlock(width: 52, height: 52, corner: 14)
-                            SkeletonBlock(width: 44, height: 10, corner: 4,
+                // 1. 新歌速递：板块标题 + 三张 120 小卡（封面 + 两行文字）
+                skeletonHeader
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 6) {
+                            SkeletonBlock(width: 120, height: 120, corner: 10)
+                            SkeletonBlock(width: 92, height: 13, corner: 4,
+                                          color: SkeletonPalette.text)
+                            SkeletonBlock(width: 64, height: 11, corner: 4,
                                           color: SkeletonPalette.soft)
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(width: 120, alignment: .leading)
                     }
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 18)
+                .padding(.top, 12)
 
-                ForEach(0..<2, id: \.self) { _ in
-                    SkeletonBlock(width: 92, height: 18, corner: 5,
-                                  color: SkeletonPalette.text)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 24)
-                    HStack(alignment: .top, spacing: 12) {
-                        ForEach(0..<4, id: \.self) { _ in
-                            VStack(alignment: .leading, spacing: 6) {
-                                SkeletonBlock(width: 108, height: 108, corner: 10)
-                                SkeletonBlock(width: 88, height: 13, corner: 4,
-                                              color: SkeletonPalette.text)
-                                SkeletonBlock(width: 60, height: 11, corner: 4,
-                                              color: SkeletonPalette.soft)
-                            }
-                            .frame(width: 108, alignment: .leading)
-                        }
-                        Spacer(minLength: 0)
-                    }
+                // 2. 榜单推荐：板块标题 + 一张大卡（左封面 + 右歌名/标签）
+                skeletonHeader
+                SkeletonBlock(width: 343, height: 150, corner: 12)
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
+
+                // 3. 猜你喜欢：板块标题 + 三张 108 小卡
+                skeletonHeader
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 6) {
+                            SkeletonBlock(width: 108, height: 108, corner: 10)
+                            SkeletonBlock(width: 86, height: 13, corner: 4,
+                                          color: SkeletonPalette.text)
+                            SkeletonBlock(width: 58, height: 11, corner: 4,
+                                          color: SkeletonPalette.soft)
+                        }
+                        .frame(width: 108, alignment: .leading)
+                    }
+                    Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minHeight: 560)
         .allowsHitTesting(false)
+    }
+
+    /// 板块标题占位（16pt 粗体标题的高度）。
+    private var skeletonHeader: some View {
+        SkeletonBlock(width: 92, height: 18, corner: 5, color: SkeletonPalette.text)
+            .padding(.horizontal, 16)
+            .padding(.top, 26)
     }
 }
 
