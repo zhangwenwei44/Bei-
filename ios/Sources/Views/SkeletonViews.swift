@@ -72,7 +72,7 @@ struct SkeletonShimmer<Content: View>: View {
 /// （108×108 圆角封面 + 13pt 歌名条 + 11pt 歌手条），一行摆 4 张。
 /// 用于「新歌推荐 / 每日推荐 / 猜你喜欢 / 经典推荐 / DJ推荐 / 歌单推荐 / 热门歌手专辑」。
 struct SlideCardsSkeleton: View {
-    var cardSize: CGFloat = 108
+    var cardSize: CGFloat = 120
     var count: Int = 4
 
     var body: some View {
@@ -80,7 +80,7 @@ struct SlideCardsSkeleton: View {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(0..<count, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: 6) {
-                        SkeletonBlock(width: cardSize, height: cardSize, corner: 10)
+                        SkeletonBlock(width: cardSize, height: cardSize, corner: 5)
                         SkeletonBlock(width: cardSize * 0.82, height: 13, corner: 4,
                                       color: SkeletonPalette.text)
                         SkeletonBlock(width: cardSize * 0.56, height: 11, corner: 4,
@@ -140,7 +140,7 @@ struct FeedSkeleton: View {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(0..<3, id: \.self) { _ in
                         VStack(alignment: .leading, spacing: 6) {
-                            SkeletonBlock(width: 120, height: 120, corner: 10)
+                            SkeletonBlock(width: 120, height: 120, corner: 5)
                             SkeletonBlock(width: 92, height: 13, corner: 4,
                                           color: SkeletonPalette.text)
                             SkeletonBlock(width: 64, height: 11, corner: 4,
@@ -164,7 +164,7 @@ struct FeedSkeleton: View {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(0..<3, id: \.self) { _ in
                         VStack(alignment: .leading, spacing: 6) {
-                            SkeletonBlock(width: 108, height: 108, corner: 10)
+                            SkeletonBlock(width: 108, height: 108, corner: 5)
                             SkeletonBlock(width: 86, height: 13, corner: 4,
                                           color: SkeletonPalette.text)
                             SkeletonBlock(width: 58, height: 11, corner: 4,

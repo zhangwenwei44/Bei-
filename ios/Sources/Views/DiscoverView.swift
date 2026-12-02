@@ -48,6 +48,9 @@ struct DiscoverView: View {
     @State private var albumPlayerPair: ArtistAlbum?
     @State private var albumPlayerSongs: [Song] = []
     @State private var isLoadingAlbumPlayer = false
+    /// 🔴 v3.0.61：右侧黑胶滑动列的位移/吸附索引。
+    @State private var vinylIndex = 0
+    @State private var vinylDrag: CGFloat = 0
     @State private var playingArtistID: String?
     @State private var recommendedPlaylists: [Playlist] = []
     @State private var squarePage = 1
@@ -842,9 +845,13 @@ struct DiscoverView: View {
         guard !artistAutoLoading else { return }
         artistAutoLoading = true
         defer { artistAutoLoading = false }
+        // 🔴 v3.0.61：刚切到歌手 Tab 时先让首帧渲染完再拉数据，否则首次进入会明显卡一下。
+        try? await Task.sleep(nanoseconds: 120_000_000)
         await loadArtistBatch(reset: true)
         // 只要还在这个 Tab 且还有后续页，就一直往下补齐（网络 await 天然让出主线程）。
         while hasMoreArtists, selectedTab == .artists, !Task.isCancelled {
+            // 🔴 v3.0.61：批与批之间主动让出一次主线程，避免连续解析+分组把首屏顶住。
+            try? await Task.sleep(nanoseconds: 40_000_000)
             await loadArtistBatch(reset: false)
         }
     }
@@ -861,8 +868,8 @@ struct DiscoverView: View {
             if reset { isLoadingArtists = false } else { isLoadingMoreArtists = false }
         }
 
-        let perPage = 100      // 单页 100 位，12 页 = 1200 位
-        let pageLimit = 12
+        let perPage = 60       // 🔴 v3.0.61：100 → 60。单批 JSON 更小，首次进 Tab 不再长时间占主线程解析
+        let pageLimit = 8
         var collected: [Artist] = reset ? [] : allArtists
         var seen = Set(collected.map(\.id))
         var page = reset ? 1 : artistPage + 1
@@ -1119,44 +1126,17 @@ struct DiscoverView: View {
 
     /// 一张卡：一位热门歌手 + 他的一张专辑。
     /// 🔴 v3.0.60：首张改成「正方形播放器」，后面的专辑做成黑胶唱片；点后面的唱片会把它
-    ///    「推」进播放器位置，并直接播放该专辑的全部歌曲。
-    private func artistAlbumCard(artist: Artist, album: Album) -> some View {
-        artistAlbumVinyl(ArtistAlbum(id: artist.id, artist: artist, album: album), isCurrent: false)
-    }
-
-    /// 黑胶唱片样式的专辑卡（封面 + 半张露出的唱片）。
-    private func artistAlbumVinyl(_ pair: ArtistAlbum, isCurrent: Bool) -> some View {
-        Button {
-            Task { await activateArtistAlbum(pair, toggleIfSame: false) }
-        } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                ZStack(alignment: .leading) {
-                    VinylDisc(size: 110, isSpinning: isCurrent && store.isPlaying,
-                              coverURL: pair.album.coverURL,
-                              fallbackKeys: pair.album.albumID.isEmpty ? [] : ["al:\(pair.album.albumID)"],
-                              seed: pair.album.name)
-                        .offset(x: 40)
-                    CoverImage(url: pair.album.coverURL,
-                               fallbackKeys: pair.album.albumID.isEmpty ? [] : ["al:\(pair.album.albumID)"],
-                               seed: pair.album.name, size: 220, corner: 6,
-                               displayWidth: 104, displayHeight: 104)
-                        .frame(width: 104, height: 104)
-                }
-                .frame(width: 150, height: 110, alignment: .leading)
-
-                Text(pair.album.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(AppStyle.primaryText)
-                    .lineLimit(1)
-                Text(pair.artist.name)
-                    .font(.system(size: 11))
-                    .foregroundStyle(AppStyle.tertiaryText)
-                    .lineLimit(1)
+    /// 🔴 v3.0.61：黑胶只保留盘面（不带封面图、不带歌名/歌手名），点一下也吸附进播放器。
+    private func artistAlbumVinylOnly(_ pair: ArtistAlbum) -> some View {
+        VinylDisc(size: 100, isSpinning: false,
+                  coverURL: pair.album.coverURL,
+                  fallbackKeys: pair.album.albumID.isEmpty ? [] : ["al:\(pair.album.albumID)"],
+                  seed: pair.album.name)
+            .frame(width: 100, height: 100)
+            .contentShape(Circle())
+            .onTapGesture {
+                Task { await absorbArtistAlbum(pair) }
             }
-            .frame(width: 150, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     /// 正方形播放器卡：当前专辑封面 + 底部歌名/歌手 + 播放暂停键。
@@ -1170,9 +1150,9 @@ struct DiscoverView: View {
                 CoverImage(url: pair?.album.coverURL,
                            fallbackKeys: (pair?.album.albumID ?? "").isEmpty ? [] : ["al:\(pair!.album.albumID)"],
                            seed: pair?.album.name ?? "hot-album",
-                           size: 300, corner: 12,
-                           displayWidth: 156, displayHeight: 156, hiRes: true)
-                    .frame(width: 156, height: 156)
+                           size: 300, corner: 5,
+                           displayWidth: 148, displayHeight: 148, hiRes: true)
+                    .frame(width: 148, height: 148)
 
                 LinearGradient(colors: [.clear, .black.opacity(0.55)],
                                startPoint: .center, endPoint: .bottom)
@@ -1196,8 +1176,8 @@ struct DiscoverView: View {
                 .foregroundStyle(.white)
                 .padding(10)
             }
-            .frame(width: 156, height: 156)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(width: 148, height: 148)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .overlay(alignment: .topLeading) {
                 if isLoadingAlbumPlayer {
                     ProgressView().scaleEffect(0.8).padding(8).tint(.white)
@@ -1208,7 +1188,7 @@ struct DiscoverView: View {
         .buttonStyle(.plain)
     }
 
-    /// 「热门歌手专辑」板块：首张正方形播放器 + 其余黑胶唱片横滑。
+    /// 「热门歌手专辑」板块：左侧固定播放器 + 右侧只有黑胶的滑动列。
     private var artistAlbumSection: some View {
         let pairs = artistAlbums
         let current = albumPlayerPair ?? pairs.first
@@ -1220,29 +1200,64 @@ struct DiscoverView: View {
                 // 🔴 2026-11-10：加载菊花 → 按真实卡片版式摆灰色占位块 + 匀速扫光。
                 SlideCardsSkeleton()
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 14) {
-                        artistAlbumPlayerCard(current)
-                        ForEach(others) { pair in
-                            artistAlbumVinyl(pair, isCurrent: false)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 2)
+                HStack(alignment: .top, spacing: 14) {
+                    artistAlbumPlayerCard(current)
+                    artistAlbumVinylRow(others)
                 }
-                .animation(.easeInOut(duration: 0.28), value: current?.id)
+                .padding(.horizontal, 16)
+                .onChange(of: current?.id) { _ in
+                    vinylIndex = 0
+                    vinylDrag = 0
+                }
             }
         }
     }
 
-    /// 选中某张专辑：拉该专辑歌曲，推入播放器并整张播放；重复点当前专辑则切换播放/暂停。
+    /// 右侧黑胶滑动列：拖动离播放器最近的那张会吸附进去（不是点击才切）。
+    private func artistAlbumVinylRow(_ others: [ArtistAlbum]) -> some View {
+        let step: CGFloat = 112
+        return GeometryReader { _ in
+            HStack(spacing: 12) {
+                ForEach(others) { pair in
+                    artistAlbumVinylOnly(pair)
+                }
+            }
+            .offset(x: -CGFloat(min(vinylIndex, max(0, others.count - 1))) * step + vinylDrag)
+            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: vinylIndex)
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { g in vinylDrag = g.translation.width }
+                    .onEnded { g in
+                        guard !others.isEmpty else { return }
+                        let base = -CGFloat(min(vinylIndex, others.count - 1)) * step
+                        var idx = Int((-(base + g.translation.width) / step).rounded())
+                        idx = max(0, min(idx, others.count - 1))
+                        vinylDrag = 0
+                        guard idx != vinylIndex else { return }
+                        vinylIndex = idx
+                        Task { await absorbArtistAlbum(others[idx]) }
+                    }
+            )
+        }
+        .frame(height: 104)
+        .clipped()
+    }
+
+    /// 吸附：只把专辑推进播放器位（不自动播放），按播放键才播放整张。
+    private func absorbArtistAlbum(_ pair: ArtistAlbum) async {
+        guard albumPlayerPair?.id != pair.id else { return }
+        albumPlayerSongs = []
+        albumPlayerPair = pair
+        vinylIndex = 0
+        vinylDrag = 0
+        Haptics.soft()
+    }
+
+    /// 选中某张专辑：拉该专辑歌曲并整张播放；重复点当前专辑则切换播放/暂停。
     private func activateArtistAlbum(_ pair: ArtistAlbum?, toggleIfSame: Bool) async {
         guard let pair else { return }
-        let same = albumPlayerPair?.id == pair.id && !albumPlayerSongs.isEmpty
-        if same {
-            if toggleIfSame {
-                if store.isPlaying { store.pause() } else { store.play() }
-            }
+        if albumPlayerPair?.id == pair.id, toggleIfSame, !albumPlayerSongs.isEmpty {
+            if store.isPlaying { store.pause() } else { store.play() }
             return
         }
         isLoadingAlbumPlayer = true
@@ -1587,7 +1602,7 @@ struct DiscoverView: View {
                             .padding(14)
                             .frame(width: 292, alignment: .leading)
                             .background(AppStyle.surface,
-                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1738,18 +1753,36 @@ struct DiscoverView: View {
         defer { isLoadingPeopleAlsoLike = false }
         guard let seed = await pickPeopleAlsoSeed(), !seed.artist.isEmpty else { return }
         peopleAlsoLikeSeedTitle = seed.cleanTitle
-        let kw = seed.artist
-        let raw = (try? await KugouClient.shared.searchSongs(keyword: kw, limit: 30)) ?? []
-        var list = dedupSongs(raw.filter { $0.id != seed.id })
-        if list.count < 6 {
-            let more = (try? await KugouClient.shared.searchSongs(keyword: "\(kw) 热门歌曲", limit: 30)) ?? []
-            list = dedupSongs(list + more.filter { $0.id != seed.id })
+        let seedNorm = normalizedTitle(seed.title)
+        // 🔴 v3.0.61：用户反馈「喜欢听芬芳的人也喜欢听」整版都是刘德华 —— 改成按歌名扩散，
+        //    并剔除种子歌手、同名歌，每位歌手最多 2 首，不足再用飙升榜其他歌手补齐。
+        let raw = (try? await KugouClient.shared.searchSongs(keyword: seed.cleanTitle, limit: 30)) ?? []
+        var pool = raw.filter {
+            $0.id != seed.id
+                && normalizedTitle($0.title) != seedNorm
+                && !$0.artist.contains(seed.artist)
+                && !seed.artist.contains($0.artist)
         }
-        // 🔴 v3.0.58：搜索被限流/全空时，用首页已有的歌兜底，宁可重复也要有内容。
-        if list.isEmpty { list = dedupSongs(guessSongs + dailySongs) }
-        guard !list.isEmpty else { return }
-        peopleAlsoLikeSongs = Array(list.prefix(12))
-        Log.info("发现页", "喜欢听什么歌的人也喜欢听 \(peopleAlsoLikeSongs.count) 首（种子 \(seed.title)）")
+        var seenTitles = Set<String>()
+        pool = pool.filter { seenTitles.insert(normalizedTitle($0.title)).inserted }
+        if pool.count < 8, let ranked = try? await KugouClient.shared.rankSongs(rankID: "6666", limit: 60) {
+            let others = ranked.filter {
+                !$0.artist.contains(seed.artist) && !seed.artist.contains($0.artist)
+                    && seenTitles.insert(normalizedTitle($0.title)).inserted
+            }
+            pool = dedupSongs(pool + others)
+        }
+        var perArtist: [String: Int] = [:]
+        pool = pool.filter { s in
+            let n = perArtist[s.artist, default: 0]
+            if n >= 2 { return false }
+            perArtist[s.artist] = n + 1
+            return true
+        }
+        if pool.isEmpty { pool = dedupSongs(guessSongs + dailySongs) }
+        guard !pool.isEmpty else { return }
+        peopleAlsoLikeSongs = Array(dedupSongs(pool).prefix(12))
+        Log.info("发现页", "喜欢听什么歌的人也喜欢听 \(peopleAlsoLikeSongs.count) 首（种子 \(seed.title)，已剔除本歌手）")
     }
 
     /// 歌名归一化：去掉括号里的版本信息（(DJ版)/(Live)/（伴奏）等）、空格、大小写。
@@ -2135,7 +2168,7 @@ struct DiscoverView: View {
                         Divider().padding(.leading, 72)
                     }
                 }
-                .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .padding(.horizontal, 16)
             }
         }
@@ -2213,7 +2246,7 @@ struct DiscoverView: View {
     /// 单张榜单卡：彩色渐变底 + 白字榜名居中 + 左下播放量 + 右下播放键
     private func rankCard(playlist: Playlist, color: Color) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(LinearGradient(colors: [color.opacity(0.85), color],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
             VStack(spacing: 0) {
@@ -2354,7 +2387,7 @@ struct DiscoverView: View {
             }
         }
         .padding(12)
-        .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 
     /// 拉每个榜单的前 3 首做预览（并发 4，缺的才拉）
