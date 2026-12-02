@@ -1402,43 +1402,49 @@ struct DiscoverView: View {
         return r
     }
 
+    /// 🔴 v3.0.51：真实榜单/搜索结果可能含重复 song.id，直接喂给 ForEach 会触发
+    ///    SwiftUI「重复 id」运行时崩溃。所有横排歌单行数据先按 id 保序去重。
+    private func dedupSongs(_ songs: [Song]) -> [Song] {
+        var seen = Set<String>()
+        var out: [Song] = []
+        for s in songs where seen.insert(s.id).inserted { out.append(s) }
+        return out
+    }
+
     /// 单行歌曲行：小封面 + 歌名/歌手 + 收藏心；整行点击播放该队列。
+    /// 🔴 v3.0.51：去掉「Button 套 Button」嵌套（易崩），改用 onTapGesture 分别处理整行播放与收藏。
     private func songListRow(_ song: Song, queue: [Song]) -> some View {
         let fav = library.isFavorite(song)
-        return Button {
+        return HStack(spacing: 12) {
+            CoverImage(url: song.artworkURL,
+                       fallbackKeys: song.coverFallbackKeys,
+                       seed: "\(song.artist)-\(song.title)",
+                       size: 56, corner: 8)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(song.cleanTitle)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(AppStyle.primaryText)
+                    .lineLimit(1)
+                Text(song.artist)
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppStyle.tertiaryText)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Image(systemName: fav ? "heart.fill" : "heart")
+                .font(.system(size: 17))
+                .foregroundStyle(fav ? AppStyle.accent : AppStyle.secondaryText)
+                .frame(width: 30, height: 44, alignment: .center)
+                .contentShape(Rectangle())
+                .onTapGesture { _ = library.toggleFavorite(song) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
             guard let idx = queue.firstIndex(where: { $0.id == song.id }) else { return }
-            store.setQueueOrigin(id: "feed:\(song.artist.isEmpty ? "songlist" : song.artist)", title: "歌曲列表")
+            store.setQueueOrigin(id: "feed:songlist", title: "歌曲列表")
             store.play(queue, startAt: idx)
             Haptics.soft()
-        } label: {
-            HStack(spacing: 12) {
-                CoverImage(url: song.artworkURL,
-                           fallbackKeys: song.coverFallbackKeys,
-                           seed: "\(song.artist)-\(song.title)",
-                           size: 56, corner: 8)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(song.cleanTitle)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(AppStyle.primaryText)
-                        .lineLimit(1)
-                    Text(song.artist)
-                        .font(.system(size: 12))
-                        .foregroundStyle(AppStyle.tertiaryText)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 6)
-                Button {
-                    _ = library.toggleFavorite(song)
-                } label: {
-                    Image(systemName: fav ? "heart.fill" : "heart")
-                        .font(.system(size: 17))
-                        .foregroundStyle(fav ? AppStyle.accent : AppStyle.secondaryText)
-                }
-                .buttonStyle(.plain)
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
     /// 横滑「歌单行」分区：标题 + ▶免费听 + 右上更多；下面按每 3 首切成一张卡横滑。
@@ -1447,7 +1453,8 @@ struct DiscoverView: View {
                                  songs: [Song],
                                  sourceName: String,
                                  morePlaylist: Playlist?) -> some View {
-        let pages = chunk3(songs)
+        let uniq = dedupSongs(songs)
+        let pages = chunk3(uniq)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(title)
@@ -1455,9 +1462,9 @@ struct DiscoverView: View {
                     .foregroundStyle(AppStyle.primaryText)
                     .lineLimit(1)
                 Button {
-                    guard !songs.isEmpty else { return }
+                    guard !uniq.isEmpty else { return }
                     store.setQueueOrigin(id: "feed:\(sourceName)", title: sourceName)
-                    store.play(songs, startAt: 0)
+                    store.play(uniq, startAt: 0)
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "play.fill").font(.system(size: 10, weight: .bold))
@@ -1471,7 +1478,7 @@ struct DiscoverView: View {
                 Spacer()
                 if let pl = morePlaylist {
                     NavigationLink {
-                        PlaylistDetailView(playlist: pl, initialSongs: songs)
+                        PlaylistDetailView(playlist: pl, initialSongs: uniq)
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 16, weight: .semibold))
@@ -1484,7 +1491,7 @@ struct DiscoverView: View {
             .padding(.top, 44)
             .padding(.bottom, 12)
 
-            if songs.isEmpty {
+            if uniq.isEmpty {
                 SlideCardsSkeleton().padding(.horizontal, 16)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1492,7 +1499,7 @@ struct DiscoverView: View {
                         ForEach(Array(pages.enumerated()), id: \.offset) { _, page in
                             VStack(alignment: .leading, spacing: 16) {
                                 ForEach(page) { song in
-                                    songListRow(song, queue: songs)
+                                    songListRow(song, queue: uniq)
                                 }
                             }
                             .padding(14)
@@ -1555,7 +1562,7 @@ struct DiscoverView: View {
         favArtistName = top
         let raw = (try? await KugouClient.shared.searchSongs(keyword: top, limit: 30)) ?? []
         let matched = raw.filter { $0.artist.contains(top) || top.contains($0.artist) }
-        favArtistSongs = matched.isEmpty ? raw : matched
+        favArtistSongs = dedupSongs(matched.isEmpty ? raw : matched)
     }
 
     @ViewBuilder
