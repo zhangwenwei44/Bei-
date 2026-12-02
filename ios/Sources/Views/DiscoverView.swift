@@ -1195,7 +1195,7 @@ struct DiscoverView: View {
         }
         .padding(.horizontal, 16)
         // 🔴 v3.0.39：板块上下间距加大（标题上边距 20 → 30）。
-        .padding(.top, 30)
+        .padding(.top, 44)
         .padding(.bottom, 10)
     }
 

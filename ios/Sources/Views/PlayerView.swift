@@ -770,7 +770,7 @@ struct PlayerView: View {
                     GeometryReader { g in
                         let w = g.size.width, h = g.size.height
                         // 🔴 v3.0.48：照官方图重画唱针——支点居中偏右、臂上半竖直末端右斜，唱头带刻线贴盘面右上黑区。
-                        let pivot = CGPoint(x: w * 0.52, y: h * 0.05)
+                        let pivot = CGPoint(x: w * 0.52, y: h * 0.02)
                         let head = CGPoint(x: w * 0.90, y: h * 0.37)
                         ZStack {
                             Path { p in
@@ -782,11 +782,11 @@ struct PlayerView: View {
                                     style: StrokeStyle(lineWidth: 4, lineCap: .round))
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Color.white.opacity(0.95))
-                                .frame(width: 12, height: 22)
+                                .frame(width: 9, height: 16)
                                 .overlay(
-                                    VStack(spacing: 4) {
-                                        Rectangle().fill(Color(white: 0.55)).frame(width: 8, height: 2)
-                                        Rectangle().fill(Color(white: 0.55)).frame(width: 8, height: 2)
+                                    VStack(spacing: 3) {
+                                        Rectangle().fill(Color(white: 0.55)).frame(width: 6, height: 1.5)
+                                        Rectangle().fill(Color(white: 0.55)).frame(width: 6, height: 1.5)
                                     }
                                 )
                                 .rotationEffect(.degrees(60))
@@ -803,12 +803,12 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
                 }
                 .frame(height: discD * 1.30)
-                .padding(.top, 24)
+                .padding(.top, 56)
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 0)
 
                 // 信息区
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 6) {
                         Circle().fill(Color(red: 0.3, green: 0.8, blue: 0.5))
                             .frame(width: 6, height: 6)
@@ -846,7 +846,7 @@ struct PlayerView: View {
 
                 NeteaseProgress(playback: playback, store: store)
                     .padding(.horizontal, 24)
-                    .padding(.top, 16)
+                    .padding(.top, 26)
 
                 // 传输控件
                 HStack(spacing: 44) {
@@ -866,8 +866,8 @@ struct PlayerView: View {
                             .foregroundStyle(.white)
                     }
                 }
-                .padding(.top, 20)
-                Spacer(minLength: win.safeBottom + 12)
+                .padding(.top, 30)
+                Spacer(minLength: win.safeBottom + 64)
             }
         }
         .frame(width: win.size.width, height: win.size.height)
