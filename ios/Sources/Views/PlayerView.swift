@@ -769,41 +769,66 @@ struct PlayerView: View {
                     // 🔴 v3.0.46：唱针支点在盘顶偏右、弯臂落向盘面右上黑色区（半径≈0.42d，不压封面）。
                     GeometryReader { g in
                         let w = g.size.width, h = g.size.height
-                        // 🔴 v3.0.48：照官方图重画唱针——支点居中偏右、臂上半竖直末端右斜，唱头带刻线贴盘面右上黑区。
-                        let pivot = CGPoint(x: w * 0.52, y: h * 0.02)
-                        let head = CGPoint(x: w * 0.90, y: h * 0.37)
+                        // 🔴 v3.0.50：支点再上移；唱头改长方形；落点随播放切换（播放落盘内黑区 / 暂停落盘外）；播放时唱头处沿切向叠加流光划过特效。
+                        let playing = store.isPlaying
+                        let pivot = CGPoint(x: w * 0.52, y: h * -0.06)
+                        let headOn = CGPoint(x: w * 0.66, y: h * 0.30)
+                        let headOff = CGPoint(x: w * 0.96, y: h * 0.24)
+                        let head = playing ? headOn : headOff
+                        let ctrl = CGPoint(x: (pivot.x + head.x) / 2 + w * 0.04,
+                                           y: (pivot.y + head.y) / 2)
+                        let armAng = atan2(head.y - pivot.y, head.x - pivot.x)
+                        let tanAng = armAng + .pi / 2
                         ZStack {
                             Path { p in
                                 p.move(to: pivot)
-                                p.addQuadCurve(to: head,
-                                               control: CGPoint(x: w * 0.58, y: h * 0.30))
+                                p.addQuadCurve(to: head, control: ctrl)
                             }
                             .stroke(Color.white.opacity(0.92),
                                     style: StrokeStyle(lineWidth: 4, lineCap: .round))
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Color.white.opacity(0.95))
-                                .frame(width: 9, height: 16)
+                                .frame(width: 20, height: 10)
                                 .overlay(
-                                    VStack(spacing: 3) {
-                                        Rectangle().fill(Color(white: 0.55)).frame(width: 6, height: 1.5)
-                                        Rectangle().fill(Color(white: 0.55)).frame(width: 6, height: 1.5)
+                                    HStack(spacing: 4) {
+                                        Rectangle().fill(Color(white: 0.55)).frame(width: 1.5, height: 6)
+                                        Rectangle().fill(Color(white: 0.55)).frame(width: 1.5, height: 6)
                                     }
                                 )
-                                .rotationEffect(.degrees(60))
+                                .rotationEffect(.degrees(armAng))
                                 .position(head)
                             Circle().fill(Color(white: 0.30))
                                 .frame(width: 22, height: 22).position(pivot)
                             Circle().fill(Color.white.opacity(0.95))
                                 .frame(width: 8, height: 8).position(pivot)
+                            if playing {
+                                TimelineView(.animation) { tl in
+                                    let t = tl.date.timeIntervalSinceReferenceDate
+                                    let cyc = (t * 0.9).truncatingRemainder(dividingBy: 1.0)
+                                    let glide = sin(cyc * .pi)
+                                    let sweep = (glide - 0.5) * 64
+                                    let ox = cos(tanAng) * sweep
+                                    let oy = sin(tanAng) * sweep
+                                    Rectangle()
+                                        .fill(LinearGradient(colors: [.clear,
+                                                                      Color.white.opacity(0.9),
+                                                                      .clear],
+                                                             startPoint: .leading, endPoint: .trailing))
+                                        .frame(width: 52, height: 3.5)
+                                        .opacity(0.35 + 0.65 * glide)
+                                        .blur(radius: 0.6)
+                                        .rotationEffect(.degrees(tanAng))
+                                        .position(x: head.x + ox, y: head.y + oy)
+                                }
+                            }
                         }
                     }
                     .frame(width: discD * 0.90, height: discD * 1.30)
-                    .rotationEffect(.degrees(store.isPlaying ? 4 : 0), anchor: .top)
                     .animation(.easeInOut(duration: 0.5), value: store.isPlaying)
                     .allowsHitTesting(false)
                 }
                 .frame(height: discD * 1.30)
-                .padding(.top, 56)
+                .padding(.top, 70)
 
                 Spacer(minLength: 0)
 
@@ -866,8 +891,8 @@ struct PlayerView: View {
                             .foregroundStyle(.white)
                     }
                 }
-                .padding(.top, 30)
-                Spacer(minLength: win.safeBottom + 64)
+                .padding(.top, 24)
+                Spacer(minLength: win.safeBottom + 6)
             }
         }
         .frame(width: win.size.width, height: win.size.height)

@@ -87,6 +87,12 @@ struct DiscoverView: View {
     /// 🔴 v3.0.40：榜单推荐横滑三卡的后两张（网络热歌榜 82831 / 百万收藏榜 85432）。
     @State private var netHotSongs: [Song] = []
     @State private var millionSongs: [Song] = []
+    /// 🔴 v3.0.50：榜单推荐横滑加入酷狗 TOP500 旗舰榜（排第一）。
+    @State private var top500Songs: [Song] = []
+    /// 🔴 v3.0.50：猜你喜欢下面「按收藏歌手推荐」板块数据。
+    @State private var favArtistName: String = ""
+    @State private var favArtistSongs: [Song] = []
+    @State private var isLoadingFavArtist = false
     @State private var rankBigCardPage = 0
     /// 🔴 v2.9.6：「至臻音质」主题歌单的歌曲（供「歌单推荐」大卡使用）
     @State private var hallSongs: [Song] = []
@@ -943,6 +949,9 @@ struct DiscoverView: View {
             // 🔴 v2.9.7(二)：用户要求「新歌推荐」下面加回「经典推荐」，
             // 经典推荐下面再加「DJ推荐」，然后才接「歌单推荐」→「专辑推荐」→「榜单推荐」。
             bigCardsGrid
+            // v3.0.50: 猜你喜欢下面新增 新歌速递 + 按收藏歌手推荐 两板块（横排歌曲行样式）。
+            newExpressSection
+            artistGuessSection
             classicSection
             djSection
             userPlaylistSection
@@ -1363,19 +1372,190 @@ struct DiscoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("榜单推荐") { EmptyView() }
             TabView(selection: $rankBigCardPage) {
+                rankCardPageView(songs: top500Songs, tag: "TOP500", sourceTitle: "酷狗TOP500",
+                                 playlistID: "kg-rank:8888", pageIndex: 0,
+                                 desc: "酷狗官方 TOP500 旗舰榜，实时同步全网最热 500 首金曲。")
                 rankCardPageView(songs: douyinSongs, tag: "短视频热歌榜", sourceTitle: "短视频热歌榜",
-                                 playlistID: "local-douyin", pageIndex: 0,
+                                 playlistID: "local-douyin", pageIndex: 1,
                                  desc: "当下最火的短视频流行金曲，持续同步短视频热歌榜更新。")
                 rankCardPageView(songs: netHotSongs, tag: "网络热歌榜", sourceTitle: "网络热歌榜",
-                                 playlistID: "kg-rank:82831", pageIndex: 1,
+                                 playlistID: "kg-rank:82831", pageIndex: 2,
                                  desc: "全网热播的网络流行金曲，持续同步网络热歌榜更新。")
                 rankCardPageView(songs: millionSongs, tag: "百万收藏榜", sourceTitle: "百万收藏榜",
-                                 playlistID: "kg-rank:85432", pageIndex: 2,
+                                 playlistID: "kg-rank:85432", pageIndex: 3,
                                  desc: "百万收藏认证的热门金曲，持续同步百万收藏榜更新。")
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: 430)
         }
+    }
+
+    // MARK: 🔴 v3.0.50 猜你喜欢下面的两个新板块（横排「歌单行」样式，对照官方图 3/4）
+
+    private func chunk3(_ songs: [Song]) -> [[Song]] {
+        var r: [[Song]] = []
+        var i = 0
+        while i < songs.count {
+            r.append(Array(songs[i..<min(i + 3, songs.count)]))
+            i += 3
+        }
+        return r
+    }
+
+    /// 单行歌曲行：小封面 + 歌名/歌手 + 收藏心；整行点击播放该队列。
+    private func songListRow(_ song: Song, queue: [Song]) -> some View {
+        let fav = library.isFavorite(song)
+        return Button {
+            guard let idx = queue.firstIndex(where: { $0.id == song.id }) else { return }
+            store.setQueueOrigin(id: "feed:\(song.artist.isEmpty ? "songlist" : song.artist)", title: "歌曲列表")
+            store.play(queue, startAt: idx)
+            Haptics.soft()
+        } label: {
+            HStack(spacing: 12) {
+                CoverImage(url: song.artworkURL,
+                           fallbackKeys: song.coverFallbackKeys,
+                           seed: "\(song.artist)-\(song.title)",
+                           size: 56, corner: 8)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(song.cleanTitle)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(AppStyle.primaryText)
+                        .lineLimit(1)
+                    Text(song.artist)
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppStyle.tertiaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Button {
+                    _ = library.toggleFavorite(song)
+                } label: {
+                    Image(systemName: fav ? "heart.fill" : "heart")
+                        .font(.system(size: 17))
+                        .foregroundStyle(fav ? AppStyle.accent : AppStyle.secondaryText)
+                }
+                .buttonStyle(.plain)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 横滑「歌单行」分区：标题 + ▶免费听 + 右上更多；下面按每 3 首切成一张卡横滑。
+    @ViewBuilder
+    private func songListSection(title: String,
+                                 songs: [Song],
+                                 sourceName: String,
+                                 morePlaylist: Playlist?) -> some View {
+        let pages = chunk3(songs)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(AppStyle.primaryText)
+                    .lineLimit(1)
+                Button {
+                    guard !songs.isEmpty else { return }
+                    store.setQueueOrigin(id: "feed:\(sourceName)", title: sourceName)
+                    store.play(songs, startAt: 0)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "play.fill").font(.system(size: 10, weight: .bold))
+                        Text("免费听").font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(AppStyle.primaryText)
+                    .padding(.horizontal, 11).padding(.vertical, 5)
+                    .background(AppStyle.surfaceHigh, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                if let pl = morePlaylist {
+                    NavigationLink {
+                        PlaylistDetailView(playlist: pl, initialSongs: songs)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(AppStyle.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 44)
+            .padding(.bottom, 12)
+
+            if songs.isEmpty {
+                SlideCardsSkeleton().padding(.horizontal, 16)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 16) {
+                        ForEach(Array(pages.enumerated()), id: \.offset) { _, page in
+                            VStack(alignment: .leading, spacing: 16) {
+                                ForEach(page) { song in
+                                    songListRow(song, queue: songs)
+                                }
+                            }
+                            .padding(14)
+                            .frame(width: 292, alignment: .leading)
+                            .background(AppStyle.surface,
+                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                }
+            }
+        }
+    }
+
+    /// 新歌速递——复用「新歌推荐」真实数据（酷狗新歌榜 74534）。
+    private var newExpressSection: some View {
+        songListSection(
+            title: "新歌速递，每天都有新鲜感",
+            songs: newSongs,
+            sourceName: "新歌速递",
+            morePlaylist: Playlist(id: "local-new-express", name: "新歌速递",
+                                   coverURL: nil, trackCount: newSongs.count,
+                                   creatorName: "Aurora 推荐", source: .kugou))
+    }
+
+    /// 按收藏歌手推荐——取本账号收藏最多的歌手，搜其热门歌，标题「听「X」的人也在听」。
+    private var artistGuessSection: some View {
+        Group {
+            if !favArtistName.isEmpty && !favArtistSongs.isEmpty {
+                songListSection(
+                    title: "听「\(favArtistName)」的人也在听",
+                    songs: favArtistSongs,
+                    sourceName: "听\(favArtistName)的人也在听",
+                    morePlaylist: Playlist(id: "local-favartist-\(favArtistName)",
+                                           name: "听「\(favArtistName)」的人也在听",
+                                           coverURL: nil, trackCount: favArtistSongs.count,
+                                           creatorName: favArtistName, source: .kugou))
+            }
+        }
+        .task(id: library.favorites.count) { await reloadFavArtist() }
+    }
+
+    private func reloadFavArtist() async {
+        let favs = library.favorites
+        guard !favs.isEmpty else { favArtistName = ""; favArtistSongs = []; return }
+        var counts: [String: Int] = [:]
+        for s in favs {
+            let a = s.artist.trimmingCharacters(in: .whitespaces)
+            if a.isEmpty { continue }
+            counts[a, default: 0] += 1
+        }
+        guard let top = counts.max(by: { $0.value < $1.value })?.key else {
+            favArtistName = ""; favArtistSongs = []; return
+        }
+        if favArtistName == top && !favArtistSongs.isEmpty { return }
+        if isLoadingFavArtist { return }
+        isLoadingFavArtist = true
+        defer { isLoadingFavArtist = false }
+        favArtistName = top
+        let raw = (try? await KugouClient.shared.searchSongs(keyword: top, limit: 30)) ?? []
+        let matched = raw.filter { $0.artist.contains(top) || top.contains($0.artist) }
+        favArtistSongs = matched.isEmpty ? raw : matched
     }
 
     @ViewBuilder
@@ -2218,6 +2398,10 @@ struct DiscoverView: View {
     private func loadMillionSongs() async -> [Song] {
         (try? await KugouClient.shared.rankSongs(rankID: "85432", limit: 1000)) ?? []
     }
+    /// 🔴 v3.0.50：榜单推荐第一张——酷狗 TOP500 旗舰榜（rankid=8888）。
+    private func loadTop500Songs() async -> [Song] {
+        (try? await KugouClient.shared.rankSongs(rankID: "8888", limit: 1000)) ?? []
+    }
 
     private func load(force: Bool = false) async {
         guard !isLoading else { return }
@@ -2241,6 +2425,7 @@ struct DiscoverView: View {
             Task { douyinSongs = await loadDouyinSongs() }
             Task { netHotSongs = await loadNetHotSongs() }
             Task { millionSongs = await loadMillionSongs() }
+            Task { top500Songs = await loadTop500Songs() }
         }
         // 🔴 2026-11-13：把「每日推荐 / 猜你喜欢」提到榜单之前。
         //    topLists() 冷启动要 3 次退避重试（最多 1.8s）甚至卡更久，
@@ -2287,13 +2472,15 @@ struct DiscoverView: View {
         async let douyinTask = loadDouyinSongs()
         async let netHotTask = loadNetHotSongs()
         async let millionTask = loadMillionSongs()
-        let (loadedClassic, loadedDJ, loadedDouyin, loadedNet, loadedMillion) =
-            await (classicTask, djTask, douyinTask, netHotTask, millionTask)
+        async let top500Task = loadTop500Songs()
+        let (loadedClassic, loadedDJ, loadedDouyin, loadedNet, loadedMillion, loadedTop500) =
+            await (classicTask, djTask, douyinTask, netHotTask, millionTask, top500Task)
         if classicSongs.isEmpty { classicSongs = loadedClassic }
         if djSongs.isEmpty { djSongs = loadedDJ }
         if douyinSongs.isEmpty { douyinSongs = loadedDouyin }
         if netHotSongs.isEmpty { netHotSongs = loadedNet }
         if millionSongs.isEmpty { millionSongs = loadedMillion }
+        if top500Songs.isEmpty { top500Songs = loadedTop500 }
         // 🔴 2026-11-11：新歌推荐已拆到 `loadNewSongs()`，由视图 .task 与 load() **并发**发起，
         //    不再压在这条串行链末尾（详见该方法注释）。这里保持原样，别再搬回来。
         // 🔴 v2.9.6：「至臻音质」主题歌单（供「歌单推荐」大卡用）
