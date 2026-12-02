@@ -1515,15 +1515,12 @@ struct DiscoverView: View {
         }
     }
 
-    /// 新歌速递——复用「新歌推荐」真实数据（酷狗新歌榜 74534）。
+    /// 🔴 v3.0.54 定位：新歌速递改用已在生产验证的横滑竖卡组件(horizontalSongSection)，
+    ///    隔离自写 songListSection 横排行组件是否为启动闪退元凶。
     private var newExpressSection: some View {
-        songListSection(
-            title: "新歌速递，每天都有新鲜感",
-            songs: newSongs,
-            sourceName: "新歌速递",
-            morePlaylist: Playlist(id: "local-new-express", name: "新歌速递",
-                                   coverURL: nil, trackCount: newSongs.count,
-                                   creatorName: "Aurora 推荐", source: .kugou))
+        horizontalSongSection(title: "新歌速递，每天都有新鲜感",
+                              playlistID: "local-new-express",
+                              songs: dedupSongs(newSongs))
     }
 
     /// 按收藏歌手推荐——取本账号收藏最多的歌手，搜其热门歌，标题「听「X」的人也在听」。
