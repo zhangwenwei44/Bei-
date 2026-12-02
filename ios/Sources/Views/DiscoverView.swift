@@ -1145,8 +1145,8 @@ struct DiscoverView: View {
 
     /// 黑胶直径（比 148 的播放器卡小一圈）；露出量固定，右侧列从露出一半之后开始排，
     /// 保证「播放中的黑胶」和后面列里的黑胶既不重叠、尺寸也完全一致。
-    private var albumDiscSize: CGFloat { 120 }
-    private var albumDiscPeek: CGFloat { 64 }
+    private var albumDiscSize: CGFloat { 128 }
+    private var albumDiscPeek: CGFloat { 58 }
 
     /// 🔴 v3.0.63：吸附进播放器的那张黑胶——从卡片右边缘露出固定的一小半，播放时整盘转动
     ///    （与「榜单推荐」大卡的黑胶一致）。画在播放器卡片下层，看起来就是滑进卡里。
