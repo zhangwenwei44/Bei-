@@ -1502,7 +1502,9 @@ struct DiscoverView: View {
     /// 按喜欢的歌推荐——取收藏最多的歌手，搜其热门歌，标题「听「X」的人也在听」。
     /// 🔴 v3.0.58：收藏为空时不再整块隐藏，种子依次退回最近播放 / 猜你喜欢。
     private var artistGuessSection: some View {
-        Group {
+        // 🔴 v3.0.58 修复：Group 里条件为空时整组没有任何子视图，挂在 Group 上的 .task 就不会执行
+        //    → 数据永远拉不到。改用常驻 VStack 承载（有条件时再插入卡片），任务必定跑起来。
+        VStack(alignment: .leading, spacing: 0) {
             if !favArtistName.isEmpty && !favArtistSongs.isEmpty {
                 songListSection(
                     title: "听「\(favArtistName)」的人也在听",
@@ -1514,7 +1516,9 @@ struct DiscoverView: View {
                                            creatorName: favArtistName, source: .kugou))
             }
         }
-        .task(id: "\(library.favorites.count)-\(library.history.count)") { await reloadFavArtist() }
+        .task(id: "\(library.favorites.count)-\(library.history.count)-\(guessSongs.count)") {
+            await reloadFavArtist()
+        }
     }
 
     private func reloadFavArtist() async {
@@ -1551,7 +1555,7 @@ struct DiscoverView: View {
 
     /// 喜欢听什么歌的人也喜欢听 —— 种子从酷狗「收藏歌单」里随机取一首。
     private var peopleAlsoLikeSection: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if !peopleAlsoLikeSongs.isEmpty {
                 songListSection(
                     title: peopleAlsoLikeSeedTitle.isEmpty
@@ -1565,12 +1569,14 @@ struct DiscoverView: View {
                                            creatorName: "Aurora 推荐", source: .kugou))
             }
         }
-        .task(id: KugouAuth.shared.isLoggedIn) { await reloadPeopleAlsoLike() }
+        .task(id: "\(KugouAuth.shared.isLoggedIn)-\(library.favorites.count)-\(guessSongs.count)") {
+            await reloadPeopleAlsoLike()
+        }
     }
 
     /// 相似推荐 —— 种子从本地收藏里随机取一首，按歌名扩散。
     private var similarLikeSection: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if !similarLikeSongs.isEmpty {
                 songListSection(
                     title: similarLikeSeedTitle.isEmpty
@@ -1584,7 +1590,9 @@ struct DiscoverView: View {
                                            creatorName: "Aurora 推荐", source: .kugou))
             }
         }
-        .task(id: library.favorites.count) { await reloadSimilarLike() }
+        .task(id: "\(library.favorites.count)-\(guessSongs.count)-\(dailySongs.count)") {
+            await reloadSimilarLike()
+        }
     }
 
     /// 种子：酷狗收藏歌单随机一首 → 本地收藏 → 最近播放。
@@ -1599,7 +1607,10 @@ struct DiscoverView: View {
             }
         }
         if let s = library.favorites.randomElement() { return s }
-        return Array(library.history.prefix(30)).randomElement()
+        if let s = Array(library.history.prefix(30)).randomElement() { return s }
+        // 🔴 v3.0.58：还没登录/没收藏时，用首页已加载的歌当种子，保证板块不空着。
+        if let s = guessSongs.randomElement() { return s }
+        return dailySongs.randomElement()
     }
 
     private func reloadPeopleAlsoLike() async {
@@ -1615,6 +1626,8 @@ struct DiscoverView: View {
             let more = (try? await KugouClient.shared.searchSongs(keyword: "\(kw) 热门歌曲", limit: 30)) ?? []
             list = dedupSongs(list + more.filter { $0.id != seed.id })
         }
+        // 🔴 v3.0.58：搜索被限流/全空时，用首页已有的歌兜底，宁可重复也要有内容。
+        if list.isEmpty { list = dedupSongs(guessSongs + dailySongs) }
         guard !list.isEmpty else { return }
         peopleAlsoLikeSongs = Array(list.prefix(12))
         Log.info("发现页", "喜欢听什么歌的人也喜欢听 \(peopleAlsoLikeSongs.count) 首（种子 \(seed.title)）")
@@ -1625,7 +1638,9 @@ struct DiscoverView: View {
         isLoadingSimilarLike = true
         defer { isLoadingSimilarLike = false }
         guard let seed = library.favorites.randomElement()
-                ?? Array(library.history.prefix(30)).randomElement() else { return }
+                ?? Array(library.history.prefix(30)).randomElement()
+                ?? guessSongs.randomElement()
+                ?? dailySongs.randomElement() else { return }
         similarLikeSeedTitle = seed.cleanTitle
         let raw = (try? await KugouClient.shared.searchSongs(keyword: seed.cleanTitle, limit: 30)) ?? []
         var list = dedupSongs(raw.filter { $0.id != seed.id })
@@ -1636,6 +1651,7 @@ struct DiscoverView: View {
             let more = (try? await KugouClient.shared.searchSongs(keyword: seed.artist, limit: 30)) ?? []
             list = dedupSongs(list + more.filter { $0.id != seed.id })
         }
+        if list.isEmpty { list = dedupSongs(guessSongs + dailySongs) }
         guard !list.isEmpty else { return }
         similarLikeSongs = Array(list.prefix(12))
         Log.info("发现页", "相似推荐 \(similarLikeSongs.count) 首（种子 \(seed.title)）")
