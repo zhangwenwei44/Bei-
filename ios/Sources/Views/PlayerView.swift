@@ -763,34 +763,35 @@ struct PlayerView: View {
                         .stroke(LinearGradient(colors: [Color.white.opacity(0.20),
                                                         Color.white.opacity(0.05)],
                                                startPoint: .top, endPoint: .bottom),
-                                lineWidth: discD * 0.03)
+                                lineWidth: discD * 0.05)
                         .frame(width: discD * 1.0, height: discD * 1.0)
                     neteaseDisc(discD)
                     // 🔴 v3.0.46：唱针支点在盘顶偏右、弯臂落向盘面右上黑色区（半径≈0.42d，不压封面）。
                     GeometryReader { g in
                         let w = g.size.width, h = g.size.height
-                        let pivot = CGPoint(x: w * 0.62, y: h * 0.08)
-                        let head = CGPoint(x: w * 0.76, y: h * 0.20)
+                        // 支点在盘外正上方偏右、唱头落在盘面右上黑色区（半径≈0.42d，不压封面）。
+                        let pivot = CGPoint(x: w * 0.61, y: h * 0.04)
+                        let head = CGPoint(x: w * 0.83, y: h * 0.27)
                         ZStack {
                             Path { p in
                                 p.move(to: pivot)
                                 p.addQuadCurve(to: head,
-                                               control: CGPoint(x: w * 0.82, y: h * 0.06))
+                                               control: CGPoint(x: w * 0.80, y: h * 0.10))
                             }
                             .stroke(Color.white.opacity(0.92),
                                     style: StrokeStyle(lineWidth: 4, lineCap: .round))
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Color.white.opacity(0.95))
-                                .frame(width: 11, height: 24)
-                                .rotationEffect(.degrees(46))
-                                .position(head)
+                                .frame(width: 11, height: 22)
+                                .rotationEffect(.degrees(18))
+                                .position(x: head.x, y: head.y + 6)
                             Circle().fill(Color(white: 0.32))
                                 .frame(width: 22, height: 22).position(pivot)
                             Circle().fill(Color.white.opacity(0.95))
                                 .frame(width: 8, height: 8).position(pivot)
                         }
                     }
-                    .frame(width: discD * 1.06, height: discD * 1.06)
+                    .frame(width: discD * 0.90, height: discD * 1.30)
                     .rotationEffect(.degrees(store.isPlaying ? 4 : 0), anchor: .top)
                     .animation(.easeInOut(duration: 0.5), value: store.isPlaying)
                     .allowsHitTesting(false)
@@ -896,7 +897,9 @@ struct PlayerView: View {
                           seed: song.map { "\($0.artist)-\($0.title)" } ?? "-",
                           size: 240, corner: 0,
                           displayWidth: d * 0.62, displayHeight: d * 0.62,
-                          hiRes: true)
+                          hiRes: true,
+                          fallbackColor: Color(white: 0.12),
+                          retainPreviousOnUpdate: true)
             .frame(width: d * 0.62, height: d * 0.62)
             .clipShape(Circle())
     }

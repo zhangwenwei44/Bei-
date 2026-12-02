@@ -1538,8 +1538,22 @@ struct DiscoverView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(AppStyle.tertiaryText)
                 .frame(width: 24)
-            // 🔴 v3.0.39：长歌名改歌名同款跑马灯（占满中间剩余宽度，超长横向滚动）。
-            MarqueeText(text: song.cleanTitle, size: 15, weight: .medium, color: AppStyle.primaryText)
+            // 🔴 v3.0.47：预览行加歌曲封面 + 歌手名（与 SongRow 风格一致）。
+            CoverImage(url: song.artworkURL,
+                       fallbackKeys: song.coverFallbackKeys,
+                       seed: "\(song.artist)-\(song.title)",
+                       size: 132, corner: 5, displayWidth: 44, displayHeight: 44)
+                .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                MarqueeText(text: song.cleanTitle, size: 15, weight: .medium, color: AppStyle.primaryText)
+                if !song.artist.isEmpty {
+                    Text(song.artist)
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppStyle.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             douyinTagRow(song: song, showSource: false)
             Button {
                 _ = library.toggleFavorite(song)
