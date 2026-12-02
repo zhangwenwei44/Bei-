@@ -777,7 +777,7 @@ struct PlayerView: View {
                         let head = playing ? headOn : headOff
                         let ctrl = CGPoint(x: (pivot.x + head.x) / 2 + w * 0.04,
                                            y: (pivot.y + head.y) / 2)
-                        let armAng = atan2(head.y - pivot.y, head.x - pivot.x)
+                        let armAng = Darwin.atan2(head.y - pivot.y, head.x - pivot.x)
                         let tanAng = armAng + .pi / 2
                         ZStack {
                             Path { p in
@@ -805,10 +805,10 @@ struct PlayerView: View {
                                 TimelineView(.animation) { tl in
                                     let t = tl.date.timeIntervalSinceReferenceDate
                                     let cyc = (t * 0.9).truncatingRemainder(dividingBy: 1.0)
-                                    let glide = sin(cyc * .pi)
+                                    let glide = Darwin.sin(cyc * .pi)
                                     let sweep = (glide - 0.5) * 64
-                                    let ox = cos(tanAng) * sweep
-                                    let oy = sin(tanAng) * sweep
+                                    let ox = Darwin.cos(tanAng) * sweep
+                                    let oy = Darwin.sin(tanAng) * sweep
                                     Rectangle()
                                         .fill(LinearGradient(colors: [.clear,
                                                                       Color.white.opacity(0.9),
