@@ -848,8 +848,11 @@ struct DiscoverView: View {
         // 🔴 v3.0.61：刚切到歌手 Tab 时先让首帧渲染完再拉数据，否则首次进入会明显卡一下。
         try? await Task.sleep(nanoseconds: 120_000_000)
         await loadArtistBatch(reset: true)
-        // 只要还在这个 Tab 且还有后续页，就一直往下补齐（网络 await 天然让出主线程）。
-        while hasMoreArtists, selectedTab == .artists, !Task.isCancelled {
+        // 🔴 v3.0.64：一次只补几批，剩下的交给触底哨兵继续（避免一次把 2000+ 位歌手
+        //    全解析+分组塞进主线程）。哨兵每次换 id 重建，只要用户还在底部就会继续补。
+        var rounds = 0
+        while hasMoreArtists, selectedTab == .artists, !Task.isCancelled, rounds < 3 {
+            rounds += 1
             // 🔴 v3.0.61：批与批之间主动让出一次主线程，避免连续解析+分组把首屏顶住。
             try? await Task.sleep(nanoseconds: 40_000_000)
             await loadArtistBatch(reset: false)
@@ -869,7 +872,7 @@ struct DiscoverView: View {
         }
 
         let perPage = 60       // 🔴 v3.0.61：100 → 60。单批 JSON 更小，首次进 Tab 不再长时间占主线程解析
-        let pageLimit = 8
+        let pageLimit = 40     // 🔴 v3.0.64：8（480 位）→ 40。之前到 480 就停，后面的歌手永远加载不出来
         var collected: [Artist] = reset ? [] : allArtists
         var seen = Set(collected.map(\.id))
         var page = reset ? 1 : artistPage + 1
@@ -1143,7 +1146,7 @@ struct DiscoverView: View {
     /// 黑胶直径（比 148 的播放器卡小一圈）；露出量固定，右侧列从露出一半之后开始排，
     /// 保证「播放中的黑胶」和后面列里的黑胶既不重叠、尺寸也完全一致。
     private var albumDiscSize: CGFloat { 120 }
-    private var albumDiscPeek: CGFloat { 44 }
+    private var albumDiscPeek: CGFloat { 64 }
 
     /// 🔴 v3.0.63：吸附进播放器的那张黑胶——从卡片右边缘露出固定的一小半，播放时整盘转动
     ///    （与「榜单推荐」大卡的黑胶一致）。画在播放器卡片下层，看起来就是滑进卡里。
@@ -1157,8 +1160,7 @@ struct DiscoverView: View {
                          hasShadow: false)
             .frame(width: size, height: size)
             .offset(x: 148 - size + albumDiscPeek)
-            .animation(.spring(response: 0.34, dampingFraction: 0.8), value: pair?.id)
-    }
+            .animation(.spring(response: 0.34, dampingFraction: 0.8), value: pair?.id)    }
 
     /// 正方形播放器卡：当前专辑封面 + 底部歌名/歌手 + 播放暂停键。
     private func artistAlbumPlayerCard(_ pair: ArtistAlbum?) -> some View {
@@ -1236,15 +1238,17 @@ struct DiscoverView: View {
                 SlideCardsSkeleton()
             } else {
                 HStack(alignment: .top, spacing: 8) {
-                    ZStack(alignment: .leading) {
-                        // 露出的黑胶画在卡片下层 → 吸附进来后从播放器右边缘露一小半。
+                    ZStack(alignment: .topLeading) {
+                        // 露出的黑胶画在卡片下层 → 吸附进来后从播放器右边缘露出半张。
                         artistAlbumPeekDisc(current)
                         artistAlbumPlayerCard(current)
                     }
                     // 宽度含露出量：右侧列从这里之后才开始排，不会压到露出的黑胶。
-                    .frame(width: 148 + albumDiscPeek, height: 148, alignment: .leading)
+                    .frame(width: 148 + albumDiscPeek, height: 148, alignment: .topLeading)
                     .zIndex(2)
+                    // 🔴 v3.0.64：窗口宽度 = 一张黑胶，滑到哪儿都是一整张，不再出现半张。
                     artistAlbumVinylRow(others)
+                        .frame(width: albumDiscSize, height: 148, alignment: .topLeading)
                         .zIndex(1)
                 }
                 .padding(.horizontal, 16)
