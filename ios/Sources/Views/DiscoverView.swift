@@ -1564,7 +1564,11 @@ struct DiscoverView: View {
         favArtistName = top
         let raw = (try? await KugouClient.shared.searchSongs(keyword: top, limit: 30)) ?? []
         let matched = raw.filter { $0.artist.contains(top) || top.contains($0.artist) }
-        favArtistSongs = dedupSongs(matched.isEmpty ? raw : matched)
+        // 🔴 v3.0.56：searchSongs 偶发空结果会让整块隐藏。网络搜索为空时兜底用
+        //    本地收藏里该歌手的歌曲，保证「听某歌手的人也在听」板块只要有该歌手收藏就必显示。
+        let local = favs.filter { $0.artist.contains(top) || top.contains($0.artist) }
+        let pool = !matched.isEmpty ? matched : (raw.isEmpty ? local : raw)
+        favArtistSongs = dedupSongs(pool)
     }
 
     /// 🔴 v3.0.55：返回类型擦除为 AnyView——TOP500 第 4 卡使 douyinSection 的 some View

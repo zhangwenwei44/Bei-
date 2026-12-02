@@ -769,61 +769,67 @@ struct PlayerView: View {
                     // 🔴 v3.0.46：唱针支点在盘顶偏右、弯臂落向盘面右上黑色区（半径≈0.42d，不压封面）。
                     GeometryReader { g in
                         let w = g.size.width, h = g.size.height
-                        // 🔴 v3.0.53：落点两态拉大（播放落盘面内右上黑区 / 暂停甩到盘右外侧）；流光重做为落点处光晕脉冲+短高光微扫，不再飞出击中盘面外。
+                        // 🔴 v3.0.56 重画：金属细臂 + 转轴圆盘 + 唱头壳 + 真正指向盘心的唱针。
+                        //    暂停位由甩到盘右外(w*1.20 长直棍)改为收在盘右上角外侧、臂保持曲度。
                         let playing = store.isPlaying
-                        let pivot = CGPoint(x: w * 0.52, y: h * -0.06)
-                        let headOn = CGPoint(x: w * 0.80, y: h * 0.30)
-                        let headOff = CGPoint(x: w * 1.20, y: h * 0.20)
+                        let pivot = CGPoint(x: w * 0.50, y: h * -0.02)
+                        let headOn = CGPoint(x: w * 0.78, y: h * 0.30)
+                        let headOff = CGPoint(x: w * 0.96, y: h * 0.12)
                         let head = playing ? headOn : headOff
-                        let ctrl = CGPoint(x: (pivot.x + head.x) / 2 + w * 0.03,
-                                           y: (pivot.y + head.y) / 2)
+                        let ctrl = CGPoint(x: (pivot.x + head.x) / 2 + w * 0.05,
+                                           y: (pivot.y + head.y) / 2 - h * 0.02)
                         let armAng = Darwin.atan2(head.y - pivot.y, head.x - pivot.x)
                         let tanAng = armAng + .pi / 2
+                        // 唱针从唱头壳沿法线朝盘心方向伸出，针尖才是真正落点
+                        let tip = CGPoint(x: head.x + Darwin.cos(tanAng) * 9,
+                                          y: head.y + Darwin.sin(tanAng) * 9)
+                        let metal = LinearGradient(colors: [Color(white: 0.96), Color(white: 0.72)],
+                                                   startPoint: .top, endPoint: .bottom)
                         ZStack {
+                            // 唱臂（金属细杆，自然曲度）
                             Path { p in
                                 p.move(to: pivot)
                                 p.addQuadCurve(to: head, control: ctrl)
                             }
-                            .stroke(Color.white.opacity(0.92),
-                                    style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(Color.white.opacity(0.95))
-                                .frame(width: 20, height: 10)
-                                .overlay(
-                                    HStack(spacing: 4) {
-                                        Rectangle().fill(Color(white: 0.55)).frame(width: 1.5, height: 6)
-                                        Rectangle().fill(Color(white: 0.55)).frame(width: 1.5, height: 6)
-                                    }
-                                )
-                                .rotationEffect(.degrees(armAng))
+                            .stroke(metal, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                            // 支点转轴：深色圆盘 + 金属高光环 + 中心高光点
+                            Circle().fill(Color(white: 0.16))
+                                .frame(width: 24, height: 24).position(pivot)
+                            Circle().stroke(Color(white: 0.85).opacity(0.9), lineWidth: 1.5)
+                                .frame(width: 24, height: 24).position(pivot)
+                            Circle().fill(Color(white: 0.92))
+                                .frame(width: 7, height: 7).position(pivot)
+                            // 唱头壳：沿臂方向的小胶囊金属壳
+                            Capsule()
+                                .fill(metal)
+                                .frame(width: 18, height: 8)
+                                .rotationEffect(.radians(armAng))
                                 .position(head)
-                            Circle().fill(Color(white: 0.30))
-                                .frame(width: 22, height: 22).position(pivot)
-                            Circle().fill(Color.white.opacity(0.95))
-                                .frame(width: 8, height: 8).position(pivot)
-                            // 播放时落点处「唱片反光」流光：光晕脉冲 + 沿切向的短高光来回微扫，限制在落点附近。
+                            // 唱针：从唱头壳伸向落点的细金属针
+                            Path { p in
+                                p.move(to: head)
+                                p.addLine(to: tip)
+                            }
+                            .stroke(Color(white: 0.92), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                            // 播放落点反光：仅针尖处光晕脉冲 + 针尖高光点，不再甩出横杠
                             if playing {
                                 TimelineView(.animation) { tl in
                                     let t = tl.date.timeIntervalSinceReferenceDate
                                     let cyc = (t * 0.8).truncatingRemainder(dividingBy: 1.0)
                                     let glide = Darwin.sin(cyc * .pi)
-                                    let ox = Darwin.cos(tanAng) * (glide - 0.5) * 18
-                                    let oy = Darwin.sin(tanAng) * (glide - 0.5) * 18
                                     ZStack {
                                         Circle()
-                                            .fill(RadialGradient(colors: [Color.white.opacity(0.55),
+                                            .fill(RadialGradient(colors: [Color.white.opacity(0.5),
                                                                            Color.white.opacity(0.0)],
-                                                                  center: .center, startRadius: 0, endRadius: 18))
-                                            .frame(width: 36, height: 36)
-                                            .opacity(0.35 + 0.55 * glide)
-                                            .position(head)
-                                        Capsule()
-                                            .fill(LinearGradient(colors: [.clear, Color.white.opacity(0.8), .clear],
-                                                                 startPoint: .leading, endPoint: .trailing))
-                                            .frame(width: 26, height: 2.5)
-                                            .opacity(0.4 + 0.5 * glide)
-                                            .rotationEffect(.degrees(tanAng))
-                                            .position(x: head.x + ox, y: head.y + oy)
+                                                                  center: .center, startRadius: 0, endRadius: 16))
+                                            .frame(width: 32, height: 32)
+                                            .opacity(0.3 + 0.5 * glide)
+                                            .position(tip)
+                                        Circle()
+                                            .fill(Color.white.opacity(0.95))
+                                            .frame(width: 4, height: 4)
+                                            .opacity(0.5 + 0.5 * glide)
+                                            .position(tip)
                                     }
                                 }
                             }
