@@ -1140,17 +1140,23 @@ struct DiscoverView: View {
             }
     }
 
-    /// 🔴 v3.0.62：吸附进播放器的那张黑胶——半张露在播放器右边缘外面，播放时整盘转动
+    /// 黑胶直径（比 148 的播放器卡小一圈）；露出量固定，右侧列从露出一半之后开始排，
+    /// 保证「播放中的黑胶」和后面列里的黑胶既不重叠、尺寸也完全一致。
+    private var albumDiscSize: CGFloat { 120 }
+    private var albumDiscPeek: CGFloat { 44 }
+
+    /// 🔴 v3.0.63：吸附进播放器的那张黑胶——从卡片右边缘露出固定的一小半，播放时整盘转动
     ///    （与「榜单推荐」大卡的黑胶一致）。画在播放器卡片下层，看起来就是滑进卡里。
     private func artistAlbumPeekDisc(_ pair: ArtistAlbum?) -> some View {
         let spinning = pair != nil && albumPlayerPair?.id == pair?.id && store.isPlaying
-        return VinylDisc(size: 124, isSpinning: spinning,
+        let size = albumDiscSize
+        return VinylDisc(size: size, isSpinning: spinning,
                          coverURL: pair?.album.coverURL,
                          fallbackKeys: (pair?.album.albumID ?? "").isEmpty ? [] : ["al:\(pair!.album.albumID)"],
                          seed: pair?.album.name ?? "hot-album",
                          hasShadow: false)
-            .frame(width: 124, height: 124)
-            .offset(x: 62)
+            .frame(width: size, height: size)
+            .offset(x: 148 - size + albumDiscPeek)
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: pair?.id)
     }
 
@@ -1230,11 +1236,13 @@ struct DiscoverView: View {
                 SlideCardsSkeleton()
             } else {
                 HStack(alignment: .top, spacing: 8) {
-                    ZStack(alignment: .trailing) {
-                        // 半张黑胶画在卡片下层 → 吸附进来后从播放器右边缘露一半。
+                    ZStack(alignment: .leading) {
+                        // 露出的黑胶画在卡片下层 → 吸附进来后从播放器右边缘露一小半。
                         artistAlbumPeekDisc(current)
                         artistAlbumPlayerCard(current)
                     }
+                    // 宽度含露出量：右侧列从这里之后才开始排，不会压到露出的黑胶。
+                    .frame(width: 148 + albumDiscPeek, height: 148, alignment: .leading)
                     .zIndex(2)
                     artistAlbumVinylRow(others)
                         .zIndex(1)
@@ -1250,14 +1258,15 @@ struct DiscoverView: View {
 
     /// 右侧黑胶滑动列：拖动离播放器最近的那张会吸附进去（不是点击才切）。
     private func artistAlbumVinylRow(_ others: [ArtistAlbum]) -> some View {
-        let size: CGFloat = 124
-        let step: CGFloat = size + 10
-        return GeometryReader { _ in
-            HStack(spacing: 10) {
+        let size: CGFloat = albumDiscSize
+        let step: CGFloat = size + 12
+        return GeometryReader { geo in
+            HStack(spacing: 12) {
                 ForEach(others) { pair in
                     artistAlbumVinylOnly(pair, size: size)
                 }
             }
+            .frame(width: geo.size.width, height: size, alignment: .leading)
             .offset(x: -CGFloat(min(vinylIndex, max(0, others.count - 1))) * step + vinylDrag)
             .animation(.spring(response: 0.32, dampingFraction: 0.82), value: vinylIndex)
             .gesture(
@@ -1279,14 +1288,26 @@ struct DiscoverView: View {
         .clipped()
     }
 
-    /// 吸附：只把专辑推进播放器位（不自动播放），按播放键才播放整张。
+    /// 吸附：把专辑推进播放器位。若当时正在播放，插入后立刻切到这张专辑播放
+    /// （之前只换封面不换歌，导致「插了新的还在播上一张」）；没在播放则只做准备。
     private func absorbArtistAlbum(_ pair: ArtistAlbum) async {
         guard albumPlayerPair?.id != pair.id else { return }
+        let wasPlaying = store.isPlaying
         albumPlayerSongs = []
         albumPlayerPair = pair
         vinylIndex = 0
         vinylDrag = 0
         Haptics.soft()
+        guard wasPlaying else { return }
+        isLoadingAlbumPlayer = true
+        let songs = await fetchArtistAlbumSongs(pair)
+        isLoadingAlbumPlayer = false
+        guard !songs.isEmpty, albumPlayerPair?.id == pair.id else { return }
+        albumPlayerSongs = songs
+        store.setQueueOrigin(id: "feed:hot-artist-album", title: pair.album.name)
+        store.play(songs, startAt: 0)
+        Haptics.soft()
+        Log.info("发现页", "热门歌手专辑插入即播放 \(pair.album.name) \(songs.count) 首")
     }
 
     /// 选中某张专辑：拉该专辑歌曲并整张播放；重复点当前专辑则切换播放/暂停。
