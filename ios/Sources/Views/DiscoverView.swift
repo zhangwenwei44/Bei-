@@ -93,6 +93,14 @@ struct DiscoverView: View {
     @State private var favArtistName: String = ""
     @State private var favArtistSongs: [Song] = []
     @State private var isLoadingFavArtist = false
+    /// 🔴 v3.0.58：「喜欢听什么歌的人也喜欢听」——种子取酷狗收藏歌单里随机一首。
+    @State private var peopleAlsoLikeSongs: [Song] = []
+    @State private var peopleAlsoLikeSeedTitle: String = ""
+    @State private var isLoadingPeopleAlsoLike = false
+    /// 🔴 v3.0.58：「相似推荐」——种子取本地收藏里随机一首。
+    @State private var similarLikeSongs: [Song] = []
+    @State private var similarLikeSeedTitle: String = ""
+    @State private var isLoadingSimilarLike = false
     @State private var rankBigCardPage = 0
     /// 🔴 v2.9.6：「至臻音质」主题歌单的歌曲（供「歌单推荐」大卡使用）
     @State private var hallSongs: [Song] = []
@@ -942,18 +950,17 @@ struct DiscoverView: View {
         AnyView(VStack(alignment: .leading, spacing: 0) {
             // 🔴 2026-11-23(二)：新歌推荐上方加「最近播放」横滑列表（与新歌推荐同款版式）。
             recentlyPlayedSection
-            // 🔴 v2.9.12：新歌推荐上移到「每日推荐 / 猜你喜欢」（bigCardsGrid）之上
-            newSongSection
+            // 🔴 v3.0.58：用户要求移除「新歌推荐」板块，把「新歌速递」提到这个位置。
+            newExpressSection
             // 🔴 v3.0.28：新歌推荐下面新增「抖音热歌推荐」板块（短视频热歌榜）。
             douyinSection
             // 🔴 v2.9.7(二)：用户要求「新歌推荐」下面加回「经典推荐」，
             // 经典推荐下面再加「DJ推荐」，然后才接「歌单推荐」→「专辑推荐」→「榜单推荐」。
             bigCardsGrid
-            // v3.0.55：启动闪退真凶=douyinSection 加 TOP500 后 some View 类型树过深，
-            // 运行时 demangle 递归爆栈。已用 AnyView 擦除 rankCardPageView/douyinSection/
-            // recommendContent 三处类型链切断递归。两个图样板块维持稳定渲染（待验证通过再恢复图样）。
-            newExpressSection
             artistGuessSection
+            // 🔴 v3.0.58：新增两个按「喜欢的歌」扩散的板块。
+            peopleAlsoLikeSection
+            similarLikeSection
             classicSection
             djSection
             userPlaylistSection
@@ -986,43 +993,7 @@ struct DiscoverView: View {
         }
     }
 
-    // 🔴 v2.9.4：新歌推荐 —— 由「2×2 翻页宫格」改成 **单行横向滚动**。
-    //
-    // 翻页要按页码来回切，横滑一屏能看到更多，也不再需要底部页码圆点。
-    // 🔴 v2.9.7：下面是「歌单推荐」（同样单排横滑）、「专辑推荐」（大卡横滑）、
-    // 「榜单推荐」（榜单大卡）。
-    private var newSongSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("新歌推荐") {
-                NavigationLink {
-                    PlaylistDetailView(
-                        playlist: Playlist(id: "local-new", name: "新歌推荐",
-                                           coverURL: nil, trackCount: newSongs.count,
-                                           creatorName: "Aurora 推荐", source: .kugou),
-                        initialSongs: newSongs)
-                } label: {
-                    HStack(spacing: 2) { Text("更多").font(.system(size: 12)); Image(systemName: "chevron.right").font(.system(size: 10)) }
-                        .foregroundStyle(AppStyle.tertiaryText)
-                }
-                .buttonStyle(.plain)
-            }
-
-            if newSongs.isEmpty {
-                // 🔴 2026-11-10：加载菊花 → 按真实卡片版式摆灰色占位块 + 匀速扫光。
-                SlideCardsSkeleton()
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) {
-                        ForEach(newSongs) { song in
-                            slideSongCard(song, queue: newSongs, size: 120, sourceName: "新歌推荐")
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 2)
-                }
-            }
-        }
-    }
+    // 🔴 v3.0.58：「新歌推荐」板块按用户要求整块下线（数据仍由 loadNewSongs 供「新歌速递」使用）。
 
     /// 横滑歌曲卡：封面 + 歌名 + 歌手（「新歌推荐」用）。
     private func slideSongCard(_ song: Song, queue: [Song], size: CGFloat,
@@ -1528,7 +1499,8 @@ struct DiscoverView: View {
                                    creatorName: "Aurora 推荐", source: .kugou))
     }
 
-    /// 按收藏歌手推荐——取本账号收藏最多的歌手，搜其热门歌，标题「听「X」的人也在听」。
+    /// 按喜欢的歌推荐——取收藏最多的歌手，搜其热门歌，标题「听「X」的人也在听」。
+    /// 🔴 v3.0.58：收藏为空时不再整块隐藏，种子依次退回最近播放 / 猜你喜欢。
     private var artistGuessSection: some View {
         Group {
             if !favArtistName.isEmpty && !favArtistSongs.isEmpty {
@@ -1542,21 +1514,22 @@ struct DiscoverView: View {
                                            creatorName: favArtistName, source: .kugou))
             }
         }
-        .task(id: library.favorites.count) { await reloadFavArtist() }
+        .task(id: "\(library.favorites.count)-\(library.history.count)") { await reloadFavArtist() }
     }
 
     private func reloadFavArtist() async {
-        let favs = library.favorites
-        guard !favs.isEmpty else { favArtistName = ""; favArtistSongs = []; return }
+        // 🔴 v3.0.58：种子池 收藏 → 最近播放 → 猜你喜欢，避免「没有收藏就整块消失」。
+        var seeds = library.favorites
+        if seeds.isEmpty { seeds = Array(library.history.prefix(30)) }
+        if seeds.isEmpty { seeds = guessSongs }
+        guard !seeds.isEmpty else { return }
         var counts: [String: Int] = [:]
-        for s in favs {
+        for s in seeds {
             let a = s.artist.trimmingCharacters(in: .whitespaces)
             if a.isEmpty { continue }
             counts[a, default: 0] += 1
         }
-        guard let top = counts.max(by: { $0.value < $1.value })?.key else {
-            favArtistName = ""; favArtistSongs = []; return
-        }
+        guard let top = counts.max(by: { $0.value < $1.value })?.key else { return }
         if favArtistName == top && !favArtistSongs.isEmpty { return }
         if isLoadingFavArtist { return }
         isLoadingFavArtist = true
@@ -1564,11 +1537,108 @@ struct DiscoverView: View {
         favArtistName = top
         let raw = (try? await KugouClient.shared.searchSongs(keyword: top, limit: 30)) ?? []
         let matched = raw.filter { $0.artist.contains(top) || top.contains($0.artist) }
-        // 🔴 v3.0.56：searchSongs 偶发空结果会让整块隐藏。网络搜索为空时兜底用
-        //    本地收藏里该歌手的歌曲，保证「听某歌手的人也在听」板块只要有该歌手收藏就必显示。
-        let local = favs.filter { $0.artist.contains(top) || top.contains($0.artist) }
-        let pool = !matched.isEmpty ? matched : (raw.isEmpty ? local : raw)
+        let local = seeds.filter { $0.artist.contains(top) || top.contains($0.artist) }
+        // 🔴 v3.0.58：搜索命中 → 原始结果 → 种子池本地 → 猜你喜欢，四级兜底，有数据就必上屏。
+        var pool = matched
+        if pool.isEmpty { pool = raw }
+        if pool.isEmpty { pool = local }
+        if pool.isEmpty { pool = Array(guessSongs.prefix(12)) }
         favArtistSongs = dedupSongs(pool)
+        Log.info("发现页", "听「\(top)」的人也在听 \(favArtistSongs.count) 首")
+    }
+
+    // MARK: - 🔴 v3.0.58 两个「按喜欢的歌」扩散板块
+
+    /// 喜欢听什么歌的人也喜欢听 —— 种子从酷狗「收藏歌单」里随机取一首。
+    private var peopleAlsoLikeSection: some View {
+        Group {
+            if !peopleAlsoLikeSongs.isEmpty {
+                songListSection(
+                    title: peopleAlsoLikeSeedTitle.isEmpty
+                        ? "喜欢听什么歌的人也喜欢听"
+                        : "喜欢听「\(peopleAlsoLikeSeedTitle)」的人也喜欢听",
+                    songs: peopleAlsoLikeSongs,
+                    sourceName: "喜欢听什么歌的人也喜欢听",
+                    morePlaylist: Playlist(id: "local-people-also",
+                                           name: "喜欢听什么歌的人也喜欢听",
+                                           coverURL: nil, trackCount: peopleAlsoLikeSongs.count,
+                                           creatorName: "Aurora 推荐", source: .kugou))
+            }
+        }
+        .task(id: KugouAuth.shared.isLoggedIn) { await reloadPeopleAlsoLike() }
+    }
+
+    /// 相似推荐 —— 种子从本地收藏里随机取一首，按歌名扩散。
+    private var similarLikeSection: some View {
+        Group {
+            if !similarLikeSongs.isEmpty {
+                songListSection(
+                    title: similarLikeSeedTitle.isEmpty
+                        ? "你可能还喜欢"
+                        : "和「\(similarLikeSeedTitle)」相似推荐",
+                    songs: similarLikeSongs,
+                    sourceName: "相似推荐",
+                    morePlaylist: Playlist(id: "local-similar-like",
+                                           name: "相似推荐",
+                                           coverURL: nil, trackCount: similarLikeSongs.count,
+                                           creatorName: "Aurora 推荐", source: .kugou))
+            }
+        }
+        .task(id: library.favorites.count) { await reloadSimilarLike() }
+    }
+
+    /// 种子：酷狗收藏歌单随机一首 → 本地收藏 → 最近播放。
+    private func pickPeopleAlsoSeed() async -> Song? {
+        if KugouAuth.shared.isLoggedIn,
+           let lists = try? await KugouClient.shared.userPlaylists() {
+            let withSongs = lists.filter { !$0.songs.isEmpty }
+            let favLists = withSongs.filter { $0.isFav }
+            let pool = favLists.isEmpty ? withSongs : favLists
+            if let picked = pool.randomElement(), let song = picked.songs.randomElement() {
+                return song
+            }
+        }
+        if let s = library.favorites.randomElement() { return s }
+        return Array(library.history.prefix(30)).randomElement()
+    }
+
+    private func reloadPeopleAlsoLike() async {
+        guard !isLoadingPeopleAlsoLike else { return }
+        isLoadingPeopleAlsoLike = true
+        defer { isLoadingPeopleAlsoLike = false }
+        guard let seed = await pickPeopleAlsoSeed(), !seed.artist.isEmpty else { return }
+        peopleAlsoLikeSeedTitle = seed.cleanTitle
+        let kw = seed.artist
+        let raw = (try? await KugouClient.shared.searchSongs(keyword: kw, limit: 30)) ?? []
+        var list = dedupSongs(raw.filter { $0.id != seed.id })
+        if list.count < 6 {
+            let more = (try? await KugouClient.shared.searchSongs(keyword: "\(kw) 热门歌曲", limit: 30)) ?? []
+            list = dedupSongs(list + more.filter { $0.id != seed.id })
+        }
+        guard !list.isEmpty else { return }
+        peopleAlsoLikeSongs = Array(list.prefix(12))
+        Log.info("发现页", "喜欢听什么歌的人也喜欢听 \(peopleAlsoLikeSongs.count) 首（种子 \(seed.title)）")
+    }
+
+    private func reloadSimilarLike() async {
+        guard !isLoadingSimilarLike else { return }
+        isLoadingSimilarLike = true
+        defer { isLoadingSimilarLike = false }
+        guard let seed = library.favorites.randomElement()
+                ?? Array(library.history.prefix(30)).randomElement() else { return }
+        similarLikeSeedTitle = seed.cleanTitle
+        let raw = (try? await KugouClient.shared.searchSongs(keyword: seed.cleanTitle, limit: 30)) ?? []
+        var list = dedupSongs(raw.filter { $0.id != seed.id })
+        // 优先别家歌手的同题/近似曲目，避免整版都是同一歌手的歌。
+        let others = list.filter { !$0.artist.contains(seed.artist) && !seed.artist.contains($0.artist) }
+        if !others.isEmpty { list = others }
+        if list.count < 6, !seed.artist.isEmpty {
+            let more = (try? await KugouClient.shared.searchSongs(keyword: seed.artist, limit: 30)) ?? []
+            list = dedupSongs(list + more.filter { $0.id != seed.id })
+        }
+        guard !list.isEmpty else { return }
+        similarLikeSongs = Array(list.prefix(12))
+        Log.info("发现页", "相似推荐 \(similarLikeSongs.count) 首（种子 \(seed.title)）")
     }
 
     /// 🔴 v3.0.55：返回类型擦除为 AnyView——TOP500 第 4 卡使 douyinSection 的 some View
@@ -2704,7 +2774,7 @@ struct DiscoverView: View {
 
         var songs: [Song] = await KugouClient.shared.guessYouLike(limit: 30) ?? []
         if songs.isEmpty {
-            for rid in ["6666", "82831", "24971"] {
+            for rid in ["6666", "82831", "24971", "8888"] {
                 if let ranked = try? await KugouClient.shared.rankSongs(rankID: rid, limit: 30),
                    !ranked.isEmpty {
                     songs = ranked
@@ -2713,6 +2783,8 @@ struct DiscoverView: View {
                 }
             }
         }
+        // 🔴 v3.0.58：榜单也全挂时用每日推荐兜底，保证「猜你喜欢」板块永远有内容。
+        if songs.isEmpty { songs = dailySongs }
         guard !songs.isEmpty else {
             Log.warn("发现页", "猜你喜欢 0 首")
             return

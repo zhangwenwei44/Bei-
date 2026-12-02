@@ -470,16 +470,8 @@ struct ProfileView: View {
                     Label {
                         Text("实验室")
                     } icon: {
-                        if let img = UIImage(named: "LabIcon") {
-                            Image(uiImage: img)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 18, height: 18)
-                        } else {
-                            Image(systemName: "flask")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(AppStyle.secondaryText)
-                        }
+                        // 🔴 v3.0.58：位图 LabIcon 换成仓库内 Lucide 矢量「锥形烧瓶」。
+                        LucideIcon(icon: .flaskConical, size: 18, color: AppStyle.secondaryText)
                     }
                 }
             } header: {

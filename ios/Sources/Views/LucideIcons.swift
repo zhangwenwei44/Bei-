@@ -107,6 +107,7 @@ enum Lucide: String, CaseIterable {
     case listPlus  // 🔴 2026-11-22(五) 音源弹窗·导入按钮（列表+加号，Lucide list-plus）
     case listRestart  // 🔴 2026-11-22(五) 音源弹窗·检测按钮（列表+旋转箭头，Lucide list-restart）
     case chartPie  // 🔴 2026-11-25 动作行·音效（圆 + 右上四分之一扇形，Lucide chart-pie）
+    case flaskConical  // 🔴 v3.0.58 设置页·实验室（锥形烧瓶，Lucide flask-conical）
 
     /// 在给定 rect 内构造该图标的 Path（描边路径，未闭合填充由调用方决定）。
     func path(in rect: CGRect) -> Path {
@@ -1561,6 +1562,21 @@ enum Lucide: String, CaseIterable {
                 p.addLine(to: g.p(cx + r * CGFloat(cos(a)), cy + r * CGFloat(sin(a))))
             }
             p.addLine(to: g.p(12, 12))
+
+        case .flaskConical:  // 实验室·锥形烧瓶 — flask-conical（24×24 网格，1.5px 描边）
+            // 顶部瓶口横线 + 左右瓶颈斜边 + 底部圆角 + 瓶内液面线。
+            p.move(to: g.p(9.000, 2.500))
+            p.addLine(to: g.p(15.000, 2.500))
+            p.move(to: g.p(10.200, 3.200))
+            p.addLine(to: g.p(5.400, 16.800))
+            p.addCurve(to: g.p(8.200, 21.200),
+                       control1: g.p(4.800, 19.100), control2: g.p(6.100, 21.200))
+            p.addLine(to: g.p(15.800, 21.200))
+            p.addCurve(to: g.p(18.600, 16.800),
+                       control1: g.p(17.900, 21.200), control2: g.p(19.200, 19.100))
+            p.addLine(to: g.p(13.800, 3.200))
+            p.move(to: g.p(6.900, 14.600))
+            p.addLine(to: g.p(17.100, 14.600))
 
         }
         return p

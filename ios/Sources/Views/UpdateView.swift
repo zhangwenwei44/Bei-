@@ -348,19 +348,6 @@ struct UpdateView: View {
                     .foregroundStyle(AppStyle.primaryText)
             }
             .buttonStyle(.plain)
-
-            // 🔴 v2.6.5：Releases 页面入口不再只在"有更新"时出现 ——
-            // 查不到新版本（限流/网络）时，用户最需要的就是手动去下载页拿包。
-            if let url = URL(string: "https://github.com/zhangwenwei44/Bei-/releases/latest") {
-                Link(destination: url) {
-                    Text("Releases 页面")
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(AppStyle.surfaceHigh, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .foregroundStyle(AppStyle.primaryText)
-                }
-            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)

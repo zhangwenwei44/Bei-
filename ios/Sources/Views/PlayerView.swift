@@ -34,7 +34,9 @@ enum PlayerPageTheme: String, CaseIterable, Identifiable {
         case .netease: return "网易云黑胶"
         }
     }
-    static let cardOrder: [PlayerPageTheme] = [.immersiveCover, .classic, .artistPhoto, .netease]
+    /// 🔴 v3.0.58：用户要求移除「网易云黑胶」主题，卡片顺序里不再出现；
+    ///    rawValue 仍保留，老用户存着的 netease 会在 onAppear 一次性迁回沉浸式封面。
+    static let cardOrder: [PlayerPageTheme] = [.immersiveCover, .classic, .artistPhoto]
 }
 
 struct PlayerView: View {
@@ -278,6 +280,8 @@ struct PlayerView: View {
                 themeDefaultMigrated = true
                 if playerPageTheme == .classic { playerPageTheme = .immersiveCover }
             }
+            // 🔴 v3.0.58：网易云黑胶主题已下线，旧选择迁回沉浸式封面。
+            if playerPageTheme == .netease { playerPageTheme = .immersiveCover }
         }
         // 🔴 横屏播放器时隐藏系统状态栏（沉浸播放）；退出横屏自动恢复。
         // 🔴 加 !isLyricsPage：从横屏进歌词页时 isLandscapePlayer 不会置回 false，isLandscape 仍为 true，
