@@ -897,8 +897,8 @@ struct PlayerView: View {
                           seed: song.map { "\($0.artist)-\($0.title)" } ?? "-",
                           size: 240, corner: 0,
                           displayWidth: d * 0.62, displayHeight: d * 0.62,
-                          hiRes: true,
                           fallbackColor: Color(white: 0.12),
+                          hiRes: true,
                           retainPreviousOnUpdate: true)
             .frame(width: d * 0.62, height: d * 0.62)
             .clipShape(Circle())
