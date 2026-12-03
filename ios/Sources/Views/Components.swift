@@ -1679,25 +1679,25 @@ struct EqualizerBars: View {
             if isPlaying {
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
                     let t = context.date.timeIntervalSinceReferenceDate
-                    bars { i in
+                    bars(heights: (0..<4).map { i in
                         let wave = 0.5 + 0.5 * sin(t * 2.4 + phases[i])
                         return maxHeight * (0.28 + 0.72 * CGFloat(wave))
-                    }
+                    })
                 }
             } else {
-                bars { _ in maxHeight * 0.32 }
+                bars(heights: [0.32, 0.32, 0.32, 0.32].map { maxHeight * $0 })
             }
         }
         .frame(height: maxHeight, alignment: .bottom)
         .allowsHitTesting(false)
     }
 
-    private func bars(_ height: (Int) -> CGFloat) -> some View {
+    private func bars(heights: [CGFloat]) -> some View {
         HStack(alignment: .bottom, spacing: 2) {
             ForEach(0..<4, id: \.self) { i in
                 Capsule()
                     .fill(color)
-                    .frame(width: barWidth, height: height(i))
+                    .frame(width: barWidth, height: i < heights.count ? heights[i] : maxHeight * 0.32)
             }
         }
         .frame(height: maxHeight, alignment: .bottom)
