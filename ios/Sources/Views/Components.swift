@@ -675,6 +675,29 @@ enum ThemeSettings {
 
 // MARK: - 封面
 
+/// 🔴 v3.1.5：封面占位上的「流光」——一条半透明白光带从左扫到右，1.6 秒一轮。
+/// 只在图片还没到位时存在；用 SwiftUI 动画驱动 offset，不触发 body 重算，
+/// 与 `SkeletonShimmer` 同一套思路（那条光带被父视图的圆角裁掉，不会溢出）。
+private struct CoverPlaceholderShimmer: View {
+    @State private var sweeping = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let band = max(geo.size.width * 0.55, 40)
+            LinearGradient(colors: [Color.white.opacity(0),
+                                    Color.white.opacity(0.55),
+                                    Color.white.opacity(0)],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(width: band, height: geo.size.height)
+                .offset(x: sweeping ? geo.size.width : -band)
+                .animation(.linear(duration: 1.6).repeatForever(autoreverses: false),
+                           value: sweeping)
+        }
+        .onAppear { sweeping = true }
+        .allowsHitTesting(false)
+    }
+}
+
 /// 带渐变兜底的封面图。
 ///
 /// `fallbackKeys` 是回退实体的 id（`pl:123` / `ar:456` / `al:789`），
@@ -796,12 +819,14 @@ struct CoverImage: View {
             } else if let fc = fallbackColor {
                 fc
             } else {
-                // 🔴 v3.1.2：图还没到位时不再用近乎纯白的底色（用户反馈「推荐页一片白卡片，
-                //    以为图片丢了」）。改成浅蓝灰渐变 + 淡蓝音符，一眼能看出是占位而不是白块。
-                LinearGradient(colors: [Color(red: 0.906, green: 0.922, blue: 0.945),
-                                        Color(red: 0.855, green: 0.880, blue: 0.914)],
-                               startPoint: .topLeading,
-                               endPoint: .bottomTrailing)
+                // 🔴 v3.1.5：改回白色底 + 一条从左扫到右的流光（用户不喜欢蓝灰底淡蓝音符）。
+                //    流光只在「图还没到位」时存在，图一到就被盖住。
+                ZStack {
+                    LinearGradient(colors: [Color(white: 0.97), Color(white: 0.93)],
+                                   startPoint: .topLeading,
+                                   endPoint: .bottomTrailing)
+                    CoverPlaceholderShimmer()
+                }
             }
             // 🔴 大图先显示已有缓存图，避免进页面先过一帧「黑色图片」。
             if let shown = displayImage {
@@ -820,7 +845,7 @@ struct CoverImage: View {
                 // 不再叠一个巨大的白色音符 —— 那个组合就是用户说的「黑色图片」。
                 Image(systemName: "music.note")
                     .font(.system(size: min(w, h) * 0.32, weight: .medium))
-                    .foregroundStyle(AppStyle.accent.opacity(0.30))
+                    .foregroundStyle(.white.opacity(0.5))
                     .frame(width: w, height: h)
             }
         }

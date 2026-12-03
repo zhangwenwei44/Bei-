@@ -243,6 +243,8 @@ struct PlaylistVinylSection: View {
     }
 
     /// 把一张歌单吸进卡位：队列里把它移到队尾（不删除），所以能一直推下去。
+    /// 🔴 v3.1.5：推入后立刻播放这张歌单（之前只换卡位图、不播歌，
+    ///    用户反馈「推进来的黑胶不会播放插入的歌单歌曲」）。
     private func absorb(_ playlist: Playlist) {
         guard let idx = queue.firstIndex(where: { $0.id == playlist.id }) else { return }
         queue.remove(at: idx)
@@ -252,6 +254,10 @@ struct PlaylistVinylSection: View {
         }
         scrollIndex = min(scrollIndex, max(0, queue.count - 1))
         Haptics.soft()
+        // 已经在播放这张歌单时不要再触发 play()（那会变成暂停），只有在它还不是当前队列时才取歌开播。
+        if store.queueID != playlist.id || store.queue.isEmpty {
+            Task { await play(playlist) }
+        }
     }
 
     // MARK: 播放
