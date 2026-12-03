@@ -898,6 +898,9 @@ final class KugouClient {
                 if cover.hasPrefix("http://") { cover = "https://" + cover.dropFirst("http://".count) }
                 let count = KugouClient.intValue(item["songcount"]) ?? 0
                 let creator = KugouClient.string(item["nickname"]) ?? "酷狗音乐"
+                // 🔴 v3.1.13：收藏歌单需要创建者 uid + 全局 id，搜索结果里直接带着。
+                let creatorUID = KugouClient.intValue(item["suid"]) ?? 0
+                let gid = KugouClient.string(item["gid"]) ?? ""
                 return Playlist(id: "kg-special:\(specialID)",
                                 name: name,
                                 coverURL: URL(string: cover),
@@ -905,7 +908,9 @@ final class KugouClient {
                                 creatorName: creator,
                                 source: .kugou,
                                 kugouRankID: nil,
-                                updateFrequency: "")
+                                updateFrequency: "",
+                                kugouCreatorUserID: creatorUID,
+                                kugouGlobalCollectionID: gid)
             }
             if !playlists.isEmpty || total > 0 {
                 Log.info("歌单", "搜索「\(keyword)」\(host) 第\(page)页 \(playlists.count)/\(total)")
@@ -2896,18 +2901,33 @@ final class KugouClient {
         throw lastError ?? KugouError.parse("新建歌单失败，请稍后再试")
     }
 
-    /// 🔴 v3.1.12：收藏别人的歌单（写进酷狗账号的「收藏歌单」）。
+    /// 收藏别人的歌单（写进酷狗账号的「收藏歌单」）。
     ///
-    /// 协议与新建同一个入口 `POST /v5/add_list`，区别是：
-    /// · `type = 1`（0=新建，1=收藏别人的歌单）
-    /// · 带上来源歌单 `list_create_listid` / `list_create_userid`
-    /// 官方客户端收藏后，`v7/get_all_list` 返回的条目 type 也是 1，
-    /// 所以「我的私藏歌单 / 曲库-收藏歌单」能直接看到它。
-    func collectPlaylist(listid: String, name: String, creatorUserID: Int = 0) async throws {
+    /// 协议（对照 KuGouMusicApi 的 playlist_add，实网验证过）：
+    /// `POST /cloudlist.service/v5/add_list`（x-router: cloudlist.service.kugou.com）
+    /// body: {userid, token, total_ver:0, name, type:1, source:1, is_pri:0,
+    ///        list_create_userid, list_create_listid, list_create_gid, from_shupinmv:0}
+    /// ⚠️ type=1 时 query **不要**带 last_time / last_area（那是新建歌单 type=0 才用的），
+    ///    否则服务端会按「新建」校验参数并返回 30202；`list_create_gid` 必须是
+    ///    `collection_3_<创建者userid>_<type>_0` 这种全局 id，缺了同样报 30202。
+    func collectPlaylist(listid: String,
+                         name: String,
+                         creatorUserID: Int = 0,
+                         globalCollectionID: String = "") async throws {
         guard KugouAuth.shared.isLoggedIn else { throw KugouError.parse("请先登录酷狗") }
         if KugouAuth.shared.dfid == "-" { await registerDevice() }
         let sourceID = Int(listid) ?? 0
         guard sourceID > 0 else { throw KugouError.parse("歌单 ID 无效，无法收藏") }
+
+        // gid / 创建者 uid 缺失时，先用公开的 special/info 反查补齐（推荐流里的歌单没有带这两个字段）。
+        var gid = globalCollectionID
+        var uid = creatorUserID
+        if gid.isEmpty || uid == 0 {
+            if let info = await Self.specialCollectionInfo(specialID: String(sourceID)) {
+                if gid.isEmpty { gid = info.gid }
+                if uid == 0 { uid = info.userID }
+            }
+        }
 
         let userId = KugouAuth.shared.userId
         let token = KugouAuth.shared.token
@@ -2922,11 +2942,12 @@ final class KugouClient {
             "type": 1,
             "source": 1,
             "is_pri": 0,
-            "list_create_userid": creatorUserID,
+            "list_create_userid": uid,
             "list_create_listid": sourceID,
-            "list_create_gid": "",
+            "list_create_gid": gid,
             "from_shupinmv": 0,
         ]
+        // type=1 只带基础公共参数；签名仍按 androidSign 对空 body 之外的数据算。
         let query: [String: String] = [
             "dfid": dfid,
             "mid": mid,
@@ -2936,16 +2957,15 @@ final class KugouClient {
             "clienttime": clienttime,
             "token": token,
             "userid": userId,
-            "last_time": clienttime,
-            "last_area": "gztx",
         ]
 
         var lastError: Error?
-        for path in ["/v5/add_list", "/cloudlist.service/v5/add_list", "/v4/add_list"] {
+        // 官方路由就是带服务前缀的这条，优先打它。
+        for path in ["/cloudlist.service/v5/add_list", "/v5/add_list", "/v3/add_list"] {
             do {
                 let json = try await cloudlistPost(path: path, query: query, body: body)
                 try Self.checkCloudlistResult(json, action: "收藏歌单")
-                Log.info("酷狗", "收藏歌单成功：listid=\(sourceID) name=\(trimmed)")
+                Log.info("酷狗", "收藏歌单成功：listid=\(sourceID) gid=\(gid) name=\(trimmed)")
                 NotificationCenter.default.post(name: .kugouPlaylistsDidChange, object: nil)
                 return
             } catch {
@@ -2954,6 +2974,23 @@ final class KugouClient {
             }
         }
         throw lastError ?? KugouError.parse("收藏歌单失败，请稍后再试")
+    }
+
+    /// 公开接口反查歌单的全局 id / 创建者 uid（不需要登录）。
+    private static func specialCollectionInfo(specialID: String) async -> (gid: String, userID: Int)? {
+        guard !specialID.isEmpty, let url = URL(string:
+            "https://mobiles.kugou.com/api/v5/special/info?specialid=\(specialID)&format=json") else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15",
+                         forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 12
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let info = root["data"] as? [String: Any] else { return nil }
+        let gid = string(info["global_specialid"]) ?? ""
+        let uid = intValue(info["suid"]) ?? 0
+        guard !gid.isEmpty || uid > 0 else { return nil }
+        return (gid, uid)
     }
 
     /// 删除（或取消收藏）一个酷狗云歌单。

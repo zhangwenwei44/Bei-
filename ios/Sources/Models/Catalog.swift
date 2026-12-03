@@ -14,11 +14,18 @@ struct Playlist: Identifiable, Hashable, Codable {
     var updateFrequency: String = ""
     /// 播放量（榜单卡片左下角角标，rank/list 的 play_times 字段）。
     var playCount: Int = 0
+    /// 🔴 v3.1.13：收藏歌单要用的两个字段 —— 创建者 uid 与全局 collection id
+    /// （`collection_3_<userid>_<type>_0`）。搜索结果里都有，缺了就收藏不了（30202）。
+    /// 用 Optional：老的本地快照 JSON 没有这两个 key，非可选会在解码时直接失败。
+    var kugouCreatorUserID: Int? = nil
+    var kugouGlobalCollectionID: String? = nil
 
     init(id: String, name: String, coverURL: URL?, trackCount: Int,
          creatorName: String = "", source: SongSource = .kugou,
          kugouRankID: String? = nil, updateFrequency: String = "",
-         playCount: Int = 0) {
+         playCount: Int = 0,
+         kugouCreatorUserID: Int? = nil,
+         kugouGlobalCollectionID: String? = nil) {
         self.id = id
         self.name = name
         self.coverURL = coverURL
@@ -28,6 +35,8 @@ struct Playlist: Identifiable, Hashable, Codable {
         self.kugouRankID = kugouRankID
         self.updateFrequency = updateFrequency
         self.playCount = playCount
+        self.kugouCreatorUserID = kugouCreatorUserID
+        self.kugouGlobalCollectionID = kugouGlobalCollectionID
     }
 }
 

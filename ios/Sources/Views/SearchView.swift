@@ -364,7 +364,9 @@ struct SearchView: View {
 
                                 KugouPlaylistCollectButton(
                                     listid: PlaylistDetailView.kugouListID(from: playlist.id),
-                                    name: playlist.name)
+                                    name: playlist.name,
+                                    creatorUserID: playlist.kugouCreatorUserID ?? 0,
+                                    globalCollectionID: playlist.kugouGlobalCollectionID ?? "")
                                     .padding(.trailing, 10)
                             }
                             .background(AppStyle.surface.opacity(0.5))

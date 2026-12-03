@@ -21,6 +21,8 @@ enum CollectionState {
 struct KugouPlaylistCollectButton: View {
     let listid: String
     let name: String
+    var creatorUserID: Int = 0
+    var globalCollectionID: String = ""
     var size: CGFloat = 36
 
     @State private var collected = false
@@ -58,7 +60,11 @@ struct KugouPlaylistCollectButton: View {
             if collected {
                 try await KugouClient.shared.deletePlaylist(listid, type: 1)
             } else {
-                try await KugouClient.shared.collectPlaylist(listid: listid, name: name)
+                try await KugouClient.shared.collectPlaylist(
+                    listid: listid,
+                    name: name,
+                    creatorUserID: creatorUserID,
+                    globalCollectionID: globalCollectionID)
             }
             collected.toggle()
             CollectionState.set(collected, for: cacheKey)
@@ -194,7 +200,9 @@ struct SearchPlaylistDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 // 🔴 v3.1.12：详情页也能收藏（写进酷狗账号）。
                 KugouPlaylistCollectButton(listid: PlaylistDetailView.kugouListID(from: playlist.id),
-                                           name: playlist.name)
+                                           name: playlist.name,
+                                           creatorUserID: playlist.kugouCreatorUserID ?? 0,
+                                           globalCollectionID: playlist.kugouGlobalCollectionID ?? "")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -630,7 +638,11 @@ struct PlaylistDetailView: View {
             if isCollected {
                 try await KugouClient.shared.deletePlaylist(listid, type: 1)
             } else {
-                try await KugouClient.shared.collectPlaylist(listid: listid, name: playlist.name)
+                try await KugouClient.shared.collectPlaylist(
+                    listid: listid,
+                    name: playlist.name,
+                    creatorUserID: playlist.kugouCreatorUserID ?? 0,
+                    globalCollectionID: playlist.kugouGlobalCollectionID ?? "")
             }
             isCollected.toggle()
             CollectionState.set(isCollected, for: playlist.id)
