@@ -330,7 +330,9 @@ struct SearchView: View {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(results.playlists) { playlist in
                             NavigationLink {
-                                PlaylistDetailView(playlist: playlist)
+                                // 🔴 v3.1.4：搜索页歌单改用轻量详情页（带 10 秒硬超时），
+                                //    不再推沉浸式大容器，避免整页冻住、点不动。
+                                SearchPlaylistDetailView(playlist: playlist)
                             } label: {
                                 HStack(spacing: 14) {
                                     CoverImage(url: playlist.coverURL,

@@ -1202,7 +1202,12 @@ struct DiscoverView: View {
     /// 🔴 v3.0.63：吸附进播放器的那张黑胶——从卡片右边缘露出固定的一小半，播放时整盘转动
     ///    （与「榜单推荐」大卡的黑胶一致）。画在播放器卡片下层，看起来就是滑进卡里。
     private func artistAlbumPeekDisc(_ pair: ArtistAlbum?) -> some View {
-        let spinning = pair != nil && albumPlayerPair?.id == pair?.id && store.isPlaying
+        // 🔴 v3.1.4：必须「队列来源就是热门歌手专辑」才转 —— 之前只看 albumPlayerPair 和
+        //    isPlaying，播别的歌单（比如私藏歌单）时这张唱片也跟着转。
+        let spinning = pair != nil
+            && albumPlayerPair?.id == pair?.id
+            && store.queueID == "feed:hot-artist-album"
+            && store.isPlaying
         let size = albumDiscSize
         let aid = pair?.album.albumID ?? ""
         return VinylDisc(size: size, isSpinning: spinning,
@@ -1220,7 +1225,8 @@ struct DiscoverView: View {
     /// 正方形播放器卡：当前专辑封面 + 底部歌名/歌手 + 播放暂停键。
     private func artistAlbumPlayerCard(_ pair: ArtistAlbum?) -> some View {
         let isThis = pair != nil && albumPlayerPair?.id == pair?.id
-        let playing = isThis && store.isPlaying
+        // 🔴 v3.1.4：暂停图标同样要校验队列来源，播私藏歌单时这张卡不该显示暂停。
+        let playing = isThis && store.queueID == "feed:hot-artist-album" && store.isPlaying
         return Button {
             Task { await activateArtistAlbum(pair, toggleIfSame: true) }
         } label: {
@@ -1260,7 +1266,8 @@ struct DiscoverView: View {
             .overlay(alignment: .topLeading) {
                 if isLoadingAlbumPlayer {
                     ProgressView().scaleEffect(0.8).padding(8).tint(.white)
-                } else if isThis, let cur = store.current, !cur.title.isEmpty {
+                } else if isThis, store.queueID == "feed:hot-artist-album",
+                          let cur = store.current, !cur.title.isEmpty {
                     // 🔴 v3.0.62：播放器卡上直接显示「正在播放的歌曲名」。
                     HStack(spacing: 4) {
                         Image(systemName: store.isPlaying ? "waveform" : "pause.fill")

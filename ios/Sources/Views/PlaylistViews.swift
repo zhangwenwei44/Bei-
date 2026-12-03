@@ -83,6 +83,154 @@ struct SongListView: View {
     }
 }
 
+/// 🔴 v3.1.4：搜索页歌单专用的轻量详情页。
+///
+/// 之前搜索页点歌单直接推 `PlaylistDetailView`（沉浸式大容器 + 多来源兜底抓取），
+/// 真机上经常整页冻住、连返回都点不动。这里换成最朴素的 ScrollView 列表：
+///   · 取歌带硬超时（10 秒），超时就报错，绝不无限转圈；
+///   · 不做沉浸式头图 / 排序缓存 / 批量补封面，页面结构极简，主线程没有重活。
+struct SearchPlaylistDetailView: View {
+    let playlist: Playlist
+
+    @EnvironmentObject private var store: PlayerStore
+    @State private var songs: [Song] = []
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                header
+                if isLoading {
+                    LoadingRow()
+                        .padding(.top, 20)
+                } else if let errorMessage, songs.isEmpty {
+                    EmptyStateView(icon: "exclamationmark.triangle",
+                                   title: "歌单加载失败",
+                                   message: errorMessage)
+                        .frame(minHeight: 260)
+                } else if songs.isEmpty {
+                    EmptyStateView(icon: "music.note.list",
+                                   title: "歌单里还没有歌曲",
+                                   message: "换个歌单试试")
+                        .frame(minHeight: 260)
+                } else {
+                    ForEach(songs) { song in
+                        SongRow(song: song,
+                                isCurrent: store.current?.id == song.id,
+                                isPlaying: store.isPlaying,
+                                artistFontSize: 11,
+                                onPlay: { play(song) })
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                        Divider()
+                            .padding(.leading, 80)
+                            .padding(.trailing, 16)
+                    }
+                }
+            }
+        }
+        .background(AppStyle.background)
+        .navigationTitle(playlist.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .kugouNavigationBarBackground()
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    playAll()
+                } label: {
+                    Image(systemName: "play.fill")
+                }
+                .disabled(songs.isEmpty)
+            }
+        }
+        .task { await load() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            CoverImage(url: playlist.coverURL,
+                       fallbackKeys: [playlist.id],
+                       seed: playlist.name,
+                       size: 120, corner: 8,
+                       displayWidth: 88, displayHeight: 88)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(playlist.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(AppStyle.primaryText)
+                    .lineLimit(2)
+                Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppStyle.secondaryText)
+                    .lineLimit(1)
+                Text(songs.isEmpty ? (isLoading ? "正在加载…" : "暂无歌曲") : "\(songs.count) 首")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppStyle.tertiaryText)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
+    }
+
+    private func play(_ song: Song) {
+        guard let index = songs.firstIndex(where: { $0.id == song.id }) else { return }
+        store.setQueueOrigin(id: playlist.id, title: playlist.name)
+        store.play(songs, startAt: index)
+        Haptics.soft()
+    }
+
+    private func playAll() {
+        guard !songs.isEmpty else { return }
+        store.setQueueOrigin(id: playlist.id, title: playlist.name)
+        store.play(songs, startAt: 0)
+        Haptics.light()
+    }
+
+    @MainActor private func load() async {
+        guard songs.isEmpty else { return }
+        isLoading = true
+        defer { isLoading = false }
+        guard let specialID = Self.specialID(from: playlist.id) else {
+            errorMessage = "这个歌单没有可用的数据源 ID，无法加载歌曲。"
+            return
+        }
+        let fetched = await Self.fetchWithTimeout(specialID: specialID)
+        guard !Task.isCancelled else { return }
+        if let fetched {
+            songs = fetched
+            if fetched.isEmpty {
+                errorMessage = "歌单接口没有返回歌曲（specialid \(specialID)），可能已失效或无版权。"
+            }
+        } else {
+            errorMessage = "加载超时，请稍后重试。"
+        }
+    }
+
+    private static func specialID(from id: String) -> String? {
+        let prefix = "kg-special:"
+        let raw = id.hasPrefix(prefix) ? String(id.dropFirst(prefix.count)) : id
+        return Int(raw) != nil ? raw : nil
+    }
+
+    /// 取歌 + 硬超时：谁先完成用谁，超时直接返回 nil（不会把页面永远挂在转圈上）。
+    private static func fetchWithTimeout(specialID: String) async -> [Song]? {
+        await withTaskGroup(of: [Song]?.self) { group in
+            group.addTask {
+                (try? await KugouClient.shared.specialSongs(specialID: specialID, limit: 200)) ?? []
+            }
+            group.addTask {
+                _ = try? await Task.sleep(nanoseconds: 10_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+}
+
 /// 歌单详情：在线歌单加载曲目，本地歌单直接展示。
 struct PlaylistDetailView: View {
     let playlist: Playlist
