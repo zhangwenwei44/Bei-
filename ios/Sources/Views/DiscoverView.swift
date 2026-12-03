@@ -1274,7 +1274,7 @@ struct DiscoverView: View {
     private func artistAlbumVinylRow(_ others: [ArtistAlbum], leadingInset: CGFloat) -> some View {
         let size: CGFloat = albumDiscSize
         let step: CGFloat = size + 12
-        return GeometryReader { geo in
+        return GeometryReader { _ in
             HStack(spacing: 12) {
                 ForEach(others) { pair in
                     artistAlbumVinylOnly(pair, size: size)
@@ -1294,13 +1294,12 @@ struct DiscoverView: View {
                     }
                     .onEnded { g in
                         let dx = g.translation.width
-                        guard abs(dx) > 40, others.count > 1 else { return }
-                        let base = -CGFloat(min(vinylIndex, others.count - 1)) * step
-                        var idx = Int((-(base + dx) / step).rounded())
-                        idx = max(0, min(idx, others.count - 1))
-                        guard idx != vinylIndex else { return }
-                        vinylIndex = idx
-                        let target = others[idx]
+                        guard abs(dx) > 40, others.count > 1, dx < 0 else { return }
+                        // 🔴 v3.0.69：推的是「原本贴在播放位旁边、被推进卡里的那一张」。
+                        //    旧算法用位移取整算出「推完之后停在播放位上的那张」，等于把补位的那张
+                        //    当成目标 —— 推《生如歌》进卡，卡片却变成下一张《天龙八部》（用户说的「对不上」）。
+                        let slot = min(vinylIndex, others.count - 1)
+                        let target = others[slot]
                         Log.info("发现页", "黑胶推进 \(target.album.name)（\(target.artist.name)）")
                         Task { await absorbArtistAlbum(target) }
                     }
