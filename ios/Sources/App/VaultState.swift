@@ -127,6 +127,26 @@ final class SessionVault: ObservableObject {
         return .ok
     }
 
+    // MARK: - 隐藏自助激活（锁屏长按盾牌）
+
+    /// 🔴 v3.0.72：锁屏页长按锁图标 = 隐藏入口。
+    /// 用本机设备码按同一套算法直接算出授权码并写入激活态（UserDefaults + Keychain + 兜底文件），
+    /// 不需要输入任何密码 —— 仅供维护者自家机器 / 内部测试机快速放行。
+    @discardableResult
+    func forceActivateHidden() -> String {
+        guard let code = LicenseCode.codes(for: machineID).first, !code.isEmpty else { return "" }
+        let d = UserDefaults.standard
+        d.set(true, forKey: activatedKey)
+        d.set(code, forKey: savedCodeKey)
+        d.set(machineID, forKey: machineDefKey)
+        VaultKeychain.write(code, svc: keychainSvc, acct: sealAcct + "2")
+        Self.writeActivationFile(device: machineID, code: code)
+        unsealed = true
+        Haptics.success()
+        Log.info("授权", "长按隐藏入口：已用本机设备码直接生成授权码并激活")
+        return Self.pretty(code)
+    }
+
     // MARK: - 激活码格式化（纯展示，无算法）
 
     static func normalize(_ code: String) -> String {

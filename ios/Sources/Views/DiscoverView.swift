@@ -1315,7 +1315,7 @@ struct DiscoverView: View {
                             let target = others[slot]
                             Log.info("发现页", "黑胶推进 \(target.album.name)（\(target.artist.name)）")
                             Task { await absorbArtistAlbum(target) }
-                            vinylIndex = max(0, min(slot + steps - 1, others.count - 2))
+                            vinylIndex = max(0, min(slot + steps - 1, others.count - 1))
                         } else {
                             // 往回拖：只把列表退回去看，不换播放的专辑。
                             vinylIndex = max(0, vinylIndex - steps)
@@ -1334,9 +1334,11 @@ struct DiscoverView: View {
         let wasPlaying = store.isPlaying
         albumPlayerSongs = []
         albumPlayerPair = pair
-        // 🔴 v3.0.71：推进来的这张从待推队列里真正移除，下一张补位。
+        // 🔴 v3.0.72：推完的这张排到队列末尾（循环轮转），而不是直接删掉 ——
+        //    之前推到最后一张就没了，用户要求「往前推的又排到最后」。
         if let idx = artistAlbumRemaining.firstIndex(where: { $0.id == pair.id }) {
-            artistAlbumRemaining.remove(at: idx)
+            let item = artistAlbumRemaining.remove(at: idx)
+            artistAlbumRemaining.append(item)
             vinylIndex = min(vinylIndex, max(0, artistAlbumRemaining.count - 1))
         }
         Haptics.soft()
