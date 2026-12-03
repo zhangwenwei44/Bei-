@@ -50,7 +50,9 @@ struct DiscoverView: View {
     @State private var isLoadingAlbumPlayer = false
     /// 🔴 v3.0.61：右侧黑胶滑动列的位移/吸附索引。
     @State private var vinylIndex = 0
-    @State private var vinylDrag: CGFloat = 0
+    /// 🔴 v3.0.67：拖拽位移改用 GestureState —— 手势被打断/取消时它自己归零，
+    ///    不会再出现「拖到一半松手没反应、位置卡住不动」的状态残留。
+    @GestureState private var vinylDrag: CGFloat = 0
     @State private var playingArtistID: String?
     @State private var recommendedPlaylists: [Playlist] = []
     @State private var squarePage = 1
@@ -1110,20 +1112,24 @@ struct DiscoverView: View {
         let album: Album
     }
 
-    /// 为前 8 位热门歌手各取一张专辑（按歌手顺序逐位 searchAlbums）。
+    /// 为前 16 位热门歌手各取「最新两张」专辑（v3.0.67：8 位 1 张 → 16 位 2 张，黑胶更多）。
     private func loadArtistAlbums() async {
-        let picks = Array(hotArtists.prefix(8))
+        let picks = Array(hotArtists.prefix(16))
         guard !picks.isEmpty else { return }
         let client = KugouClient.shared
         var result: [ArtistAlbum] = []
+        var seen = Set<String>()
         for artist in picks {
             let albums = await client.searchAlbums(keyword: artist.name)
-            if let album = albums.first {
-                result.append(ArtistAlbum(id: artist.id, artist: artist, album: album))
+            for album in albums.prefix(2) {
+                // 同一歌手的两张专辑 id 不能相同（原来直接用 artist.id 会互相顶掉）。
+                let key = "\(artist.id)-\(album.albumID.isEmpty ? album.name : album.albumID)"
+                guard seen.insert(key).inserted else { continue }
+                result.append(ArtistAlbum(id: key, artist: artist, album: album))
             }
         }
         artistAlbums = result
-        Log.info("发现页", "热门歌手专辑加载 \(artistAlbums.count)/\(picks.count)")
+        Log.info("发现页", "热门歌手专辑加载 \(artistAlbums.count)/\(picks.count * 2)")
     }
 
 
@@ -1256,10 +1262,6 @@ struct DiscoverView: View {
                 }
                 .frame(height: 148)
                 .padding(.horizontal, 16)
-                .onChange(of: current?.id) { _ in
-                    vinylIndex = 0
-                    vinylDrag = 0
-                }
             }
         }
     }
@@ -1281,13 +1283,14 @@ struct DiscoverView: View {
             .animation(.spring(response: 0.32, dampingFraction: 0.82), value: vinylIndex)
             .gesture(
                 DragGesture(minimumDistance: 10)
-                    .onChanged { g in vinylDrag = g.translation.width }
+                    .updating($vinylDrag) { value, state, _ in
+                        state = value.translation.width
+                    }
                     .onEnded { g in
-                        guard !others.isEmpty else { return }
+                        guard others.count > 1 else { return }
                         let base = -CGFloat(min(vinylIndex, others.count - 1)) * step
                         var idx = Int((-(base + g.translation.width) / step).rounded())
                         idx = max(0, min(idx, others.count - 1))
-                        vinylDrag = 0
                         guard idx != vinylIndex else { return }
                         vinylIndex = idx
                         Task { await absorbArtistAlbum(others[idx]) }
@@ -1305,8 +1308,6 @@ struct DiscoverView: View {
         let wasPlaying = store.isPlaying
         albumPlayerSongs = []
         albumPlayerPair = pair
-        vinylIndex = 0
-        vinylDrag = 0
         Haptics.soft()
         guard wasPlaying else { return }
         isLoadingAlbumPlayer = true
