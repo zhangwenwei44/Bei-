@@ -183,7 +183,7 @@ struct PlaylistVinylSection: View {
 
     /// 露在卡片右边缘的那半张黑胶（画在卡片下层）
     private var peekDisc: some View {
-        DiscoverView.VinylDisc(size: discSize, isSpinning: false,
+        VinylDisc(size: discSize, isSpinning: false,
                   coverURL: current?.coverURL,
                   fallbackKeys: current.map { [$0.id] } ?? [],
                   seed: current?.name ?? "playlist-peek",
@@ -202,7 +202,7 @@ struct PlaylistVinylSection: View {
         return GeometryReader { _ in
             HStack(spacing: 12) {
                 ForEach(queue) { playlist in
-                    DiscoverView.VinylDisc(size: discSize, isSpinning: false,
+                    VinylDisc(size: discSize, isSpinning: false,
                               coverURL: playlist.coverURL,
                               fallbackKeys: [playlist.id],
                               seed: playlist.name,
