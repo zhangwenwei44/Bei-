@@ -957,6 +957,14 @@ final class KugouClient {
     func specialSongs(specialID: String, limit: Int = 500) async throws -> [Song] {
         guard Int(specialID) != nil else { throw KugouError.badURL }
 
+        // 🔴 v3.1.3：搜索页点进歌单会「卡死」——原因是这里要串行试 4 个主机 × 最多 25 页，
+        //   再兜底抓 4 个网页版地址，任何一个超时（单请求 20s）叠起来就是几分钟，
+        //   页面停在转圈、看起来像卡死。这里加总时限：JSON 阶段最多 12 秒，
+        //   超过就直接放弃网页兜底，快速返回空数组让详情页显示错误提示。
+        let started = Date()
+        let jsonBudget: TimeInterval = 12
+        let hardBudget: TimeInterval = 16
+
         // 方案 1：special/song JSON 翻页
         // mobiles.kugou.com 设备实测可达（搜索同主机）；mobilecdn 部分网络证书不匹配
         let hosts = ["https://mobiles.kugou.com",
@@ -964,6 +972,7 @@ final class KugouClient {
                      "http://mobilecdn.kugou.com",
                      "https://mobilecdn.kugou.com"]
         for host in hosts {
+            guard Date().timeIntervalSince(started) < jsonBudget else { break }
             if let songs = try? await specialSongsJSON(specialID: specialID,
                                                        host: host, limit: limit),
                !songs.isEmpty {
@@ -972,12 +981,14 @@ final class KugouClient {
             }
         }
 
-        // 方案 2：移动端歌单整页
+        // 方案 2：移动端歌单整页（只试一个地址，避免继续叠加等待）
+        guard Date().timeIntervalSince(started) < hardBudget else {
+            Log.warn("歌单", "specialid=\(specialID) 已超过 \(Int(hardBudget))s，跳过网页兜底")
+            return []
+        }
         Log.info("歌单", "specialid=\(specialID) JSON 全失败，改抓移动端整页")
-        for url in ["https://m.kugou.com/plist/list/\(specialID)-1.html",
-                    "https://m.kugou.com/plist/list/\(specialID).html",
-                    "https://www.kugou.com/plist/list/\(specialID)-1.html",
-                    "https://www.kugou.com/plist/list/\(specialID).html"] {
+        for url in ["https://m.kugou.com/plist/list/\(specialID)-1.html"] {
+            guard Date().timeIntervalSince(started) < hardBudget else { break }
             guard let html = try? await getRaw(path: "",
                                                host: url,
                                                params: [:],
@@ -1000,7 +1011,10 @@ final class KugouClient {
         var all: [Song] = []
         var page = 1
         var total = Int.max
-        while all.count < min(limit, total) && page <= 25 {
+        // 🔴 v3.1.3：单主机最多翻 15 页、最多等 8 秒，超时就带着已拿到的部分返回。
+        let deadline = Date().addingTimeInterval(8)
+        while all.count < min(limit, total) && page <= 15 {
+            if Date() > deadline { break }
             do {
                 let json = try await getJSON(path: "/api/v3/special/song",
                                              host: host,

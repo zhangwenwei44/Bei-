@@ -1085,19 +1085,23 @@ struct DiscoverView: View {
     // MARK: 🔴 v3.1.2 我的歌单（登录酷狗后展示用户收藏的歌单）
 
     /// 「我的歌单」：登录酷狗后拉取账号里的收藏歌单，版式与「歌单推荐」完全一致。
-    @ViewBuilder
+    /// 🔴 v3.1.3：标题改成「<酷狗昵称>的私藏歌单」，昵称取不到时退回「我的私藏歌单」。
     private var myPlaylistSection: some View {
-        if !myPlaylists.isEmpty {
-            PlaylistVinylSection(
-                title: "我的歌单",
-                playlists: myPlaylists,
-                detail: { playlist in
-                    AnyView(KugouPlaylistDetail(listid: Self.kugouListID(playlist),
-                                                name: playlist.name,
-                                                coverURL: playlist.coverURL?.absoluteString))
-                },
-                songsProvider: { playlist in await self.fetchMyPlaylistSongs(playlist) }
-            )
+        let nick = kugouAuth.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sectionTitle = nick.isEmpty ? "我的私藏歌单" : "\(nick)的私藏歌单"
+        return Group {
+            if !myPlaylists.isEmpty {
+                PlaylistVinylSection(
+                    title: sectionTitle,
+                    playlists: myPlaylists,
+                    detail: { playlist in
+                        AnyView(KugouPlaylistDetail(listid: Self.kugouListID(playlist),
+                                                    name: playlist.name,
+                                                    coverURL: playlist.coverURL?.absoluteString))
+                    },
+                    songsProvider: { playlist in await self.fetchMyPlaylistSongs(playlist) }
+                )
+            }
         }
     }
 

@@ -137,9 +137,8 @@ struct PlaylistVinylSection: View {
 
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(playlist.name)
-                                .font(.system(size: 13, weight: .semibold))
-                                .lineLimit(1)
+                            // 🔴 v3.1.3：长歌单名改成跑马灯（与歌单页/榜单卡同一套横向滚动）
+                            MarqueeText(text: playlist.name, size: 13, weight: .semibold, color: .white)
                             Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
                                 .font(.system(size: 11))
                                 .foregroundStyle(.white.opacity(0.75))
@@ -162,13 +161,15 @@ struct PlaylistVinylSection: View {
                 Task { await play(playlist) }
             } label: {
                 ZStack {
-                    Circle().fill(playing ? Color.white : Color.white.opacity(0.26))
+                    // 🔴 v3.1.3：按钮底色改成与「热门歌手专辑」播放器卡一致（半透明白 24%），
+                    //           播放中也不再变成整块纯白。
+                    Circle().fill(Color.white.opacity(0.24))
                     if isLoading {
-                        ProgressView().scaleEffect(0.55)
+                        ProgressView().scaleEffect(0.55).tint(.white)
                     } else {
                         Image(systemName: playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(playing ? AppStyle.accent : .white)
+                            .foregroundStyle(.white)
                     }
                 }
                 .frame(width: 30, height: 30)
@@ -183,7 +184,9 @@ struct PlaylistVinylSection: View {
 
     /// 露在卡片右边缘的那半张黑胶（画在卡片下层）
     private var peekDisc: some View {
-        VinylDisc(size: discSize, isSpinning: false,
+        // 🔴 v3.1.3：卡位歌单正在播放时，这张唱片要跟着转（之前写死 false，只有专辑那张会转）。
+        let spinning = store.queueID == current?.id && store.isPlaying
+        return VinylDisc(size: discSize, isSpinning: spinning,
                   coverURL: current?.coverURL,
                   fallbackKeys: current.map { [$0.id] } ?? [],
                   seed: current?.name ?? "playlist-peek",

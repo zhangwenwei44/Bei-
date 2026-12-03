@@ -353,6 +353,9 @@ struct SearchView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(AppStyle.surface.opacity(0.5))
                                 .cornerRadius(10)
+                                // 🔴 v3.1.3：整行都可点（之前只有文字/封面自身能触发，
+                                //    行内空白点下去没反应，真机上就像「点不动」）。
+                                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                             .buttonStyle(.plain)
                             .padding(.horizontal, 12)
