@@ -120,6 +120,8 @@ struct DiscoverView: View {
     /// 🔴 v3.1.1：歌单黑胶列的拖动位移（与热门歌手专辑同一套手感）。
     @GestureState private var playlistVinylDrag: CGFloat = 0
     @State private var playlistVinylIndex = 0
+    /// 🔴 v3.1.1：歌单卡播放钮正在拉歌单歌曲。
+    @State private var isLoadingFeaturePlaylist = false
     /// 🔴 v2.9.6：「至臻音质」主题歌单的歌曲（供「歌单推荐」大卡使用）
     @State private var hallSongs: [Song] = []
 
@@ -1146,47 +1148,109 @@ struct DiscoverView: View {
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: playlist?.id)
     }
 
-    /// 卡片位：当前歌单的 148 正方形封面 + 歌名/创建者，点一下进歌单详情页。
+    /// 卡片位：当前歌单的 148 正方形封面 + 歌名/创建者。
+    /// 🔴 v3.1.1：卡面点按进详情，右下角播放圆钮直接整张歌单入列播放（之前圆钮只是装饰，点了没反应）。
     private func playlistFeatureCard(_ playlist: Playlist) -> some View {
-        NavigationLink {
-            PlaylistDetailView(playlist: playlist)
-        } label: {
-            ZStack(alignment: .bottom) {
-                CoverImage(url: playlist.coverURL,
-                           fallbackKeys: [playlist.id],
-                           seed: playlist.name,
-                           size: 300, corner: 5,
-                           displayWidth: 148, displayHeight: 148, hiRes: true)
-                    .id(playlist.id)
-                    .frame(width: 148, height: 148)
+        let active = store.queueID == playlist.id
+        let playing = active && store.isPlaying
+        return ZStack(alignment: .bottomTrailing) {
+            NavigationLink {
+                PlaylistDetailView(playlist: playlist)
+            } label: {
+                ZStack(alignment: .bottom) {
+                    CoverImage(url: playlist.coverURL,
+                               fallbackKeys: [playlist.id],
+                               seed: playlist.name,
+                               size: 300, corner: 5,
+                               displayWidth: 148, displayHeight: 148, hiRes: true)
+                        .id(playlist.id)
+                        .frame(width: 148, height: 148)
 
-                LinearGradient(colors: [.clear, .black.opacity(0.55)],
-                               startPoint: .center, endPoint: .bottom)
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                                   startPoint: .center, endPoint: .bottom)
 
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(playlist.name)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                        Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(1)
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(playlist.name)
+                                .font(.system(size: 13, weight: .semibold))
+                                .lineLimit(1)
+                            Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(1)
+                        }
+                        // 给右下角播放钮留位置，歌名不被按钮压住。
+                        Spacer(minLength: 36)
                     }
-                    Spacer(minLength: 4)
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(width: 28, height: 28)
-                        .background(.white.opacity(0.24), in: Circle())
+                    .foregroundStyle(.white)
+                    .padding(10)
                 }
-                .foregroundStyle(.white)
-                .padding(10)
+                .frame(width: 148, height: 148)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .contentShape(Rectangle())
             }
-            .frame(width: 148, height: 148)
-            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            Button {
+                Task { await playFeaturePlaylist(playlist) }
+            } label: {
+                ZStack {
+                    Circle().fill(playing ? Color.white.opacity(0.95) : Color.white.opacity(0.24))
+                    if isLoadingFeaturePlaylist && active {
+                        ProgressView().scaleEffect(0.55)
+                    } else {
+                        Image(systemName: playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(playing ? AppStyle.accent : .white)
+                    }
+                }
+                .frame(width: 30, height: 30)
+                // 只让圆钮响应点击，卡片其余区域仍归导航链接。
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(9)
         }
-        .buttonStyle(.plain)
+        .frame(width: 148, height: 148)
+    }
+
+    /// 播放钮：把这张歌单整张塞进播放队列并开始播；同一张正在播则切播放/暂停。
+    @MainActor private func playFeaturePlaylist(_ playlist: Playlist) async {
+        if store.queueID == playlist.id, !store.queue.isEmpty {
+            if store.isPlaying { store.pause() } else { store.play() }
+            Haptics.soft()
+            return
+        }
+        isLoadingFeaturePlaylist = true
+        defer { isLoadingFeaturePlaylist = false }
+        var songs: [Song] = []
+        do {
+            if let rankID = playlist.kugouRankID {
+                songs = try await KugouClient.shared.rankSongs(rankID: rankID, limit: 1000)
+            } else if playlist.id.hasPrefix("kg-special:") {
+                let specialID = String(playlist.id.dropFirst("kg-special:".count))
+                songs = try await KugouClient.shared.specialSongs(specialID: specialID)
+            } else if pluginFallbackNeeded(playlist) {
+                songs = try await KugouClient.shared.searchSongs(keyword: playlist.name, limit: 50)
+            }
+        } catch {
+            Log.warn("发现页", "歌单推荐播放失败 \(playlist.name)：\(error.localizedDescription)")
+        }
+        let queue = dedupSongs(songs)
+        guard !queue.isEmpty else {
+            Log.warn("发现页", "歌单推荐 \(playlist.name) 没拉到歌曲，无法播放")
+            return
+        }
+        CoverResolver.shared.bind(from: queue, to: [playlist.id])
+        store.setQueueOrigin(id: playlist.id, title: playlist.name)
+        store.play(queue, startAt: 0)
+        Haptics.soft()
+        Log.info("发现页", "歌单推荐播放 \(playlist.name) \(queue.count) 首")
+    }
+
+    /// 没有榜单 / specialid 的歌单，退回按歌单名搜 50 首兜底。
+    private func pluginFallbackNeeded(_ playlist: Playlist) -> Bool {
+        playlist.kugouRankID == nil && !playlist.id.hasPrefix("kg-special:")
     }
 
     /// 右侧黑胶列：点一张就把它吸进卡片位；左右拖动看后续歌单（不回换当前那张）。
