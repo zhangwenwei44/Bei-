@@ -3788,6 +3788,9 @@ struct VinylDisc: View {
     /// 🔴 v3.0.68：换专辑时是否保留上一张的封面图。默认保留（列表原地不动时不闪白）；
     ///    「推进播放器的那张」必须传 false —— 否则换专辑后中心封面还挂着上一张的图。
     var retainPrevious: Bool = true
+    /// 🔴 v3.1.9：中心标签的兜底底色。传深色时是「空唱片」（没有封面、也不出现白色占位块），
+    ///    用于歌单数据还没回来时占住右侧位置；默认 nil，所有既有调用点行为不变。
+    var centerFallback: Color? = nil
 
     var body: some View {
         // 🔴 v3.0.37：中心圆形歌曲封面随唱片一起转动（整盘旋转）；
@@ -3828,6 +3831,7 @@ struct VinylDisc: View {
                        seed: seed,
                        size: 200, corner: 0,
                        displayWidth: size * 0.56, displayHeight: size * 0.56,
+                       fallbackColor: centerFallback,
                        hiRes: true, retainPreviousOnUpdate: retainPrevious)
                 .frame(width: size * 0.56, height: size * 0.56)
                 .clipShape(Circle())

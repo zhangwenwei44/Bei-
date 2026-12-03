@@ -171,30 +171,15 @@ struct PlaylistVinylSection: View {
                     Task { await play(playlist) }
                 }
             } label: {
-                // 🔴 v3.1.8：与顶部大卡（每日推荐 / 榜单入口卡）完全一致 ——
-                //    播放中不再显示暂停按钮，改成白色均衡器动态条；暂停时是白色圆底 + 黑色播放三角。
-                //    ⚠️ 动态条必须常驻（用 opacity 切换），否则每次都是新建视图、onAppear 直接把
-                //    高度赋值、repeatForever 动画不触发，看起来是「静止的几根柱」。
-                ZStack {
-                    if isLoading {
-                        ZStack {
-                            Circle().fill(Color.white.opacity(0.92))
-                            ProgressView().scaleEffect(0.5).tint(.black.opacity(0.7))
-                        }
-                    } else {
-                        EqualizerBars(isPlaying: playing, color: .white, barWidth: 2, maxHeight: 12)
-                            .opacity(playing ? 1 : 0)
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.black.opacity(0.75))
-                            .frame(width: 30, height: 30)
-                            .background(Circle().fill(Color.white.opacity(0.92)))
-                            .opacity(playing ? 0 : 1)
-                            .animation(.easeOut(duration: 0.16), value: playing)
-                    }
-                }
-                .frame(width: 30, height: 30)
-                .contentShape(Circle())
+                // 🔴 v3.1.9：按用户要求与「热门歌手专辑」播放器卡完全一致 ——
+                //    28×28 半透明白圆 + 白色 14pt 播放/暂停图标；不再有加载圆圈、不再做均衡器动效。
+                Image(systemName: playing ? "pause.fill" : "play.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(.white.opacity(0.24), in: Circle())
+                    .animation(.easeOut(duration: 0.16), value: playing)
+                    .contentShape(Circle())
             }
             .buttonStyle(PlayPulseButtonStyle())
             .padding(9)
@@ -233,6 +218,21 @@ struct PlaylistVinylSection: View {
                         .frame(width: discSize, height: discSize)
                         .contentShape(Circle())
                         .onTapGesture { absorb(playlist) }
+                }
+                // 🔴 v3.1.9：修「刚启动时歌单推荐右边没有黑胶唱片」。
+                //    首屏歌单数据只回来 1 条时 queue 为空，右侧就是一块空白。
+                //    这里补两枚「空唱片」占位（纯黑胶、中心深色、无封面），数据多起来后自然被真唱片替换。
+                if queue.isEmpty, current != nil {
+                    ForEach(0..<2, id: \.self) { i in
+                        VinylDisc(size: discSize, isSpinning: false,
+                                  coverURL: nil,
+                                  fallbackKeys: [],
+                                  seed: "empty-slot-\(i)",
+                                  hasShadow: false,
+                                  centerFallback: Color(white: 0.17))
+                            .frame(width: discSize, height: discSize)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             .padding(.leading, cardSize + discPeek + 8)
