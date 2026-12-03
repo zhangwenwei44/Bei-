@@ -10,6 +10,9 @@ struct DiscoverView: View {
     @ObservedObject private var cloud = CloudAccount.shared
     @State private var feed = DiscoverFeed()
     @State private var isLoading = false
+    /// 🔴 v3.1.6：本页是否已经做过首次强制加载。之后重新进入本页不再 force 重拉，
+    /// 避免「每次进推荐页图片全部重新加载」。
+    @State private var didInitialLoad = false
     @State private var errorMessage: String?
     /// 🔴 2026-11-12：冷启动「一个内容都没拿到」时的自动补试次数（最多 2 轮）。
     @State private var autoRetryCount = 0
@@ -240,6 +243,13 @@ struct DiscoverView: View {
             .kugouPinnedTopFade(height: 280)
             .refreshable { await load(force: true) }
             .task {
+                // 🔴 v3.1.6：修「每次进推荐页图片全部重新加载」。
+                //    旧版每次出现都 `load(force: true)`：每日推荐/猜你喜欢/热门歌手整体重拉，
+                //    数据一换 → 封面 URL 一换 → 图片重新下载 + 占位闪一下。
+                //    现在只在本页首次出现时强制拉一次，之后返回本页直接复用已有数据与封面缓存；
+                //    下拉刷新仍然走 refreshable 的 force 全量刷新，跨天由 load() 自己判断 dailyStale。
+                if didInitialLoad { return }
+                didInitialLoad = true
                 // 🔴 2026-11-13：启动时不再等「feed 为空」才加载。
                 //    本地快照已经让首帧有内容，这里静默刷新（force 会重拉每日推荐 /
                 //    猜你喜欢 / 热门歌手，并在 load() 内并发发起新歌推荐），

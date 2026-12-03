@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import CoreImage
+import CryptoKit
 
 // MARK: - 🔴 SF Symbol 安全工具（防止图标在某些系统上渲染成空白）
 
@@ -1179,6 +1180,11 @@ enum CoverLoader {
         if useCache, let cached = CoverCache.shared.image(for: target) {
             return cached
         }
+        // 🔴 v3.1.6：内存没有就翻磁盘（App 重启 / 内存被挤掉后仍然秒出图，不再重新联网）。
+        if let disk = CoverDiskCache.image(for: target, maxPixel: maxPixelSize) {
+            if useCache { CoverCache.shared.store(disk, for: target) }
+            return disk
+        }
         let urls = Self.candidateURLs(for: target)
         for url in urls {
             if let result = await downloadSingle(url, maxPixelSize: maxPixelSize) {
@@ -1208,6 +1214,8 @@ enum CoverLoader {
                 return nil
             }
             CoverCache.shared.store(loaded, for: target)
+            // 🔴 v3.1.6：顺手落到磁盘，下次（甚至下次启动）不用再下载。
+            CoverDiskCache.store(loaded, for: target, maxPixel: maxPixelSize)
             Log.info("封面", "✓ \(data.count)B \(target.scheme!)/\(target.host ?? "?")")
             return loaded
         } catch {
@@ -1216,6 +1224,66 @@ enum CoverLoader {
             }
             Log.error("封面", "请求出错：\(error.localizedDescription) <- \(target.absoluteString)")
             return nil
+        }
+    }
+}
+
+/// 🔴 v3.1.6：封面磁盘缓存。
+///
+/// 内存缓存（`CoverCache` / `hiResCache`）一被挤掉、或 App 重启之后，
+/// 推荐页那几张卡就得重新联网下载 —— 用户看到的就是「每次进推荐页图片又重新加载」。
+/// 这里把解码后的图落到 `Caches/CoverDisk`：同一 URL + 同一解码尺寸下次直接读盘，
+/// 单张 JPEG(0.72) 约 60–150KB，文件数超过 200 个按修改时间删最旧的，体积可控。
+enum CoverDiskCache {
+    private static let queue = DispatchQueue(label: "aurora.cover.disk", qos: .utility)
+
+    private static let dir: URL? = {
+        guard let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let folder = base.appendingPathComponent("CoverDisk", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+
+    private static func key(_ url: URL, _ maxPixel: CGFloat) -> String {
+        let raw = url.absoluteString + "#" + String(Int(maxPixel))
+        let digest = SHA256.hash(data: Data(raw.utf8))
+        return String(digest.map { String(format: "%02x", $0) }.joined().prefix(32))
+    }
+
+    private static func fileURL(_ url: URL, _ maxPixel: CGFloat) -> URL? {
+        guard let dir else { return nil }
+        return dir.appendingPathComponent(key(url, maxPixel) + ".jpg")
+    }
+
+    static func image(for url: URL, maxPixel: CGFloat) -> UIImage? {
+        guard let file = fileURL(url, maxPixel),
+              let data = try? Data(contentsOf: file) else { return nil }
+        return CoverImage.decodeImageData(data, maxPixelSize: maxPixel)
+    }
+
+    static func store(_ image: UIImage, for url: URL, maxPixel: CGFloat) {
+        guard let file = fileURL(url, maxPixel),
+              let data = image.jpegData(compressionQuality: 0.72) else { return }
+        queue.async {
+            try? data.write(to: file, options: .atomic)
+            prune()
+        }
+    }
+
+    private static func prune() {
+        guard let dir else { return }
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: dir,
+                                                     includingPropertiesForKeys: [.contentModificationDateKey],
+                                                     options: [.skipsHiddenFiles]),
+              files.count > 200 else { return }
+        let sorted = files.sorted { lhs, rhs in
+            let l = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let r = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return l < r
+        }
+        for f in sorted.prefix(files.count - 200) {
+            try? fm.removeItem(at: f)
         }
     }
 }

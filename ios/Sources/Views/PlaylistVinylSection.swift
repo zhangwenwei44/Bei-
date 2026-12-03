@@ -158,21 +158,31 @@ struct PlaylistVinylSection: View {
 
             // 🔴 v3.1.2：真正的播放钮（叠在导航链接上层，命中优先）
             Button {
-                Task { await play(playlist) }
+                Haptics.soft()
+                if isThis {
+                    store.toggle()
+                } else {
+                    Task { await play(playlist) }
+                }
             } label: {
                 ZStack {
-                    // 🔴 v3.1.3：按钮底色改成与「热门歌手专辑」播放器卡一致（半透明白 24%），
-                    //           播放中也不再变成整块纯白。
-                    Circle().fill(Color.white.opacity(0.24))
+                    // 🔴 v3.1.6：改成与「榜单推荐」顶部大卡一致的播放钮 ——
+                    //    实心主题蓝圆 + 白色图标 + 蓝色投影，播放/暂停切换带轻微缩放动效；
+                    //    不再用半透明白底。
+                    Circle()
+                        .fill(AppStyle.accent)
+                        .shadow(color: AppStyle.accent.opacity(0.3), radius: 5, y: 2)
                     if isLoading {
                         ProgressView().scaleEffect(0.55).tint(.white)
                     } else {
                         Image(systemName: playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
                     }
                 }
                 .frame(width: 30, height: 30)
+                .scaleEffect(playing ? 1.04 : 1.0)
+                .animation(.easeInOut(duration: 0.18), value: playing)
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
