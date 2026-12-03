@@ -171,25 +171,26 @@ struct PlaylistVinylSection: View {
                     Task { await play(playlist) }
                 }
             } label: {
+                // 🔴 v3.1.8：与顶部大卡（每日推荐 / 榜单入口卡）完全一致 ——
+                //    播放中不再显示暂停按钮，改成白色均衡器动态条；暂停时是白色圆底 + 黑色播放三角。
+                //    ⚠️ 动态条必须常驻（用 opacity 切换），否则每次都是新建视图、onAppear 直接把
+                //    高度赋值、repeatForever 动画不触发，看起来是「静止的几根柱」。
                 ZStack {
-                    // 🔴 v3.1.7：按用户要求改回原来的半透明白底（不是实心蓝圆），
-                    //    但播放/暂停切换、按下都带动效：图标缩放淡入淡出 + 按钮按压缩小。
-                    Circle().fill(Color.white.opacity(0.24))
-                    Circle().stroke(Color.white.opacity(0.30), lineWidth: 0.6)
                     if isLoading {
-                        ProgressView().scaleEffect(0.55).tint(.white)
-                    } else {
                         ZStack {
-                            Image(systemName: "play.fill")
-                                .opacity(playing ? 0 : 1)
-                                .scaleEffect(playing ? 0.55 : 1)
-                            Image(systemName: "pause.fill")
-                                .opacity(playing ? 1 : 0)
-                                .scaleEffect(playing ? 1 : 0.55)
+                            Circle().fill(Color.white.opacity(0.92))
+                            ProgressView().scaleEffect(0.5).tint(.black.opacity(0.7))
                         }
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.62), value: playing)
+                    } else {
+                        EqualizerBars(isPlaying: playing, color: .white, barWidth: 2, maxHeight: 12)
+                            .opacity(playing ? 1 : 0)
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.black.opacity(0.75))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.white.opacity(0.92)))
+                            .opacity(playing ? 0 : 1)
+                            .animation(.easeOut(duration: 0.16), value: playing)
                     }
                 }
                 .frame(width: 30, height: 30)

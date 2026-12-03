@@ -238,6 +238,10 @@ struct DiscoverView: View {
             }
             // 🔴 搜索框只过滤本页已加载歌手，词变了重算一次分组缓存。
             .onChange(of: artistQuery) { _ in refreshArtistGroups() }
+            // 🔴 v3.1.8：刚开始没登录 / 登录态恢复时，补拉一次私藏歌单，避免板块整块不出现。
+            .onChange(of: kugouAuth.isLoggedIn) { logged in
+                if logged { Task { await loadMyPlaylists(force: true) } }
+            }
             // 🔴 v2.9.6(修正)：酷狗风格背景 —— 顶部淡蓝渐变钉在页面顶部，上滑不消失。
             // 渐变挂在 ScrollView 自身的背景上（相对可视区域固定），而不是滚动内容里。
             .kugouPinnedTopFade(height: 280)
@@ -262,6 +266,12 @@ struct DiscoverView: View {
                     if isLoading, feed.isEmpty { skeletonAllowed = true }
                 }
                 await load(force: true)
+                // 🔴 v3.1.8：首屏那一次拉私藏歌单偶尔会因为登录态/设备注册还没就绪而返回空，
+                //    板块整块不显示。这里再补拉一次（只补一次，不循环）。
+                if kugouAuth.isLoggedIn, myPlaylists.isEmpty {
+                    _ = try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    await loadMyPlaylists(force: true)
+                }
             }
             // 🔴 2026-11-13 第二轮：这里原来还挂了两条并发链路，都是「两栏重复 / 首页卡死」的元凶：
             //    ① `Task { await loadGuess() }` —— 猜你喜欢与 load() 里的串行链抢着写 @State，
@@ -1137,9 +1147,28 @@ struct DiscoverView: View {
             return
         }
         guard force || myPlaylists.isEmpty else { return }
-        let lists = (try? await KugouClient.shared.userPlaylists()) ?? []
+        // 🔴 v3.1.8：修「私藏歌单整块不显示」。
+        //    旧版 `try? await userPlaylists()` 一旦失败/返回空就直接把 myPlaylists 写成空数组，
+        //    板块跟着消失，用户看到的就是「新歌速递上面那块没了」。
+        //    现在：失败重试一次；仍然拿不到就保留已有数据，不清空。
+        var lists: [KugouClient.KugouPlaylist] = []
+        for attempt in 0..<2 {
+            do {
+                lists = try await KugouClient.shared.userPlaylists()
+                break
+            } catch {
+                Log.warn("发现页", "我的歌单拉取失败(第\(attempt + 1)次)：\(error.localizedDescription)")
+                if attempt == 0 { _ = try? await Task.sleep(nanoseconds: 1_200_000_000) }
+            }
+        }
+        guard !lists.isEmpty else {
+            Log.warn("发现页", "我的歌单拉取为空，保留已有 \(myPlaylists.count) 个，不清空板块")
+            return
+        }
         let favs = lists.filter { $0.isFav }
-        myPlaylists = favs.map { item in
+        // 收藏歌单为空（新账号 / 只有自建歌单）时退回展示全部，避免整块板块消失。
+        let picks = favs.isEmpty ? lists : favs
+        myPlaylists = picks.map { item in
             Playlist(id: "kugou-list:\(item.id)",
                      name: item.name,
                      coverURL: item.coverURL.flatMap { raw -> URL? in
@@ -1147,10 +1176,10 @@ struct DiscoverView: View {
                          return URL(string: fixed)
                      },
                      trackCount: item.songCount,
-                     creatorName: "我收藏的",
+                     creatorName: favs.isEmpty ? "我的歌单" : "我收藏的",
                      source: .kugou)
         }
-        Log.info("发现页", "我的歌单加载 \(myPlaylists.count)/\(lists.count) 个收藏歌单")
+        Log.info("发现页", "我的歌单加载 \(myPlaylists.count)/\(lists.count) 个（收藏 \(favs.count) 个）")
     }
 
     // MARK: 🔴 v2.9.17 热门歌手专辑（原「专辑推荐」板块改为展示热门歌手的专辑）
@@ -1225,8 +1254,7 @@ struct DiscoverView: View {
                          fallbackKeys: aid.isEmpty ? [] : ["al:\(aid)"],
                          seed: pair?.album.name ?? "hot-album",
                          hasShadow: false,
-                         retainPrevious: false)
-            .id(aid.isEmpty ? (pair?.album.name ?? "hot-album") : aid)
+                         retainPrevious: true)
             .frame(width: size, height: size)
             .offset(x: 148 - size + albumDiscPeek)
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: pair?.id)
@@ -1245,8 +1273,9 @@ struct DiscoverView: View {
                            fallbackKeys: (pair?.album.albumID ?? "").isEmpty ? [] : ["al:\(pair!.album.albumID)"],
                            seed: pair?.album.name ?? "hot-album",
                            size: 300, corner: 5,
-                           displayWidth: 148, displayHeight: 148, hiRes: true)
-                    .id(pair?.id ?? "player")
+                           displayWidth: 148, displayHeight: 148,
+                           hiRes: true,
+                           retainPreviousOnUpdate: true)
                     .frame(width: 148, height: 148)
 
                 LinearGradient(colors: [.clear, .black.opacity(0.55)],
