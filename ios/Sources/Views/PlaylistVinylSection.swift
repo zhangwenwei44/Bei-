@@ -124,12 +124,18 @@ struct PlaylistVinylSection: View {
                 detail(playlist)
             } label: {
                 ZStack(alignment: .bottom) {
+                    // 🔴 v3.1.7：修「黑胶卡片换卡时先闪一块白色才出图」。
+                    //    之前这里挂了 `.id(playlist.id)`，换卡位等于把 CoverImage 整个重建，
+                    //    @State 里的图被清空 → 必然先过一帧白色流光占位。
+                    //    现在去掉 .id，再开 retainPreviousOnUpdate：新封面上来前一直显示上一张，
+                    //    到位后淡入切换，中间不再有白块。
                     CoverImage(url: playlist.coverURL,
                                fallbackKeys: [playlist.id],
                                seed: playlist.name,
                                size: 300, corner: 5,
-                               displayWidth: cardSize, displayHeight: cardSize, hiRes: true)
-                        .id(playlist.id)
+                               displayWidth: cardSize, displayHeight: cardSize,
+                               hiRes: true,
+                               retainPreviousOnUpdate: true)
                         .frame(width: cardSize, height: cardSize)
 
                     LinearGradient(colors: [.clear, .black.opacity(0.55)],
@@ -166,26 +172,30 @@ struct PlaylistVinylSection: View {
                 }
             } label: {
                 ZStack {
-                    // 🔴 v3.1.6：改成与「榜单推荐」顶部大卡一致的播放钮 ——
-                    //    实心主题蓝圆 + 白色图标 + 蓝色投影，播放/暂停切换带轻微缩放动效；
-                    //    不再用半透明白底。
-                    Circle()
-                        .fill(AppStyle.accent)
-                        .shadow(color: AppStyle.accent.opacity(0.3), radius: 5, y: 2)
+                    // 🔴 v3.1.7：按用户要求改回原来的半透明白底（不是实心蓝圆），
+                    //    但播放/暂停切换、按下都带动效：图标缩放淡入淡出 + 按钮按压缩小。
+                    Circle().fill(Color.white.opacity(0.24))
+                    Circle().stroke(Color.white.opacity(0.30), lineWidth: 0.6)
                     if isLoading {
                         ProgressView().scaleEffect(0.55).tint(.white)
                     } else {
-                        Image(systemName: playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
+                        ZStack {
+                            Image(systemName: "play.fill")
+                                .opacity(playing ? 0 : 1)
+                                .scaleEffect(playing ? 0.55 : 1)
+                            Image(systemName: "pause.fill")
+                                .opacity(playing ? 1 : 0)
+                                .scaleEffect(playing ? 1 : 0.55)
+                        }
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .animation(.spring(response: 0.3, dampingFraction: 0.62), value: playing)
                     }
                 }
                 .frame(width: 30, height: 30)
-                .scaleEffect(playing ? 1.04 : 1.0)
-                .animation(.easeInOut(duration: 0.18), value: playing)
                 .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayPulseButtonStyle())
             .padding(9)
             .zIndex(3)
         }
@@ -201,8 +211,7 @@ struct PlaylistVinylSection: View {
                   fallbackKeys: current.map { [$0.id] } ?? [],
                   seed: current?.name ?? "playlist-peek",
                   hasShadow: false,
-                  retainPrevious: false)
-            .id(current?.id ?? "playlist-peek")
+                  retainPrevious: true)
             .frame(width: discSize, height: discSize)
             .offset(x: cardSize - discSize + discPeek)
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: current?.id)
@@ -331,5 +340,14 @@ struct PlaylistVinylSection: View {
         }
         .frame(height: cardSize)
         .allowsHitTesting(false)
+    }
+}
+
+/// 🔴 v3.1.7：歌单卡播放钮的按压动效（按下缩小回弹），替代 .plain。
+private struct PlayPulseButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
