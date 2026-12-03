@@ -1660,33 +1660,47 @@ struct NowPlayingCoverBars: View {
 
 /// 🔴 v3.0.41：推荐大卡播放键的「播放中」动效——四根跳动的均衡器柱（网易云同款），
 ///    不带蒙层，可放在白色圆钮上（传深色）。暂停时柱子回落静止。
+///
+/// 🔴 v3.1.10：改成 TimelineView + 正弦相位驱动。旧版用 `repeatForever` +
+///    `.onAppear { animate = isPlaying }`，视图是「播放中才创建」时高度一上来就是赋值好的，
+///    animation 没有值变化可驱动 → 柱子**静止不动**（用户看到的只是一张静态图标）。
+///    现在每帧按时间算高度，4 根柱子相位错开，只要 isPlaying 就一直跳。
 struct EqualizerBars: View {
     var isPlaying: Bool = true
     var color: Color = .white
     var barWidth: CGFloat = 2.5
     var maxHeight: CGFloat = 13
-    @State private var animate = false
+
+    /// 4 根柱子的相位差（越大越错落）
+    private let phases: [Double] = [0, 1.7, 0.9, 2.4]
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(0..<4, id: \.self) { i in
-                Capsule()
-                    .fill(color)
-                    .frame(width: barWidth,
-                           height: (isPlaying && animate) ? maxHeight * CGFloat([0.6, 1.0, 0.75, 0.9][i]) : maxHeight * 0.35)
-                    .animation(
-                        isPlaying
-                            ? .easeInOut(duration: 0.48)
-                                .repeatForever(autoreverses: true)
-                                .delay(Double(i) * 0.14)
-                            : .easeOut(duration: 0.18),
-                        value: animate)
+        Group {
+            if isPlaying {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                    let t = context.date.timeIntervalSinceReferenceDate
+                    bars { i in
+                        let wave = 0.5 + 0.5 * sin(t * 2.4 + phases[i])
+                        return maxHeight * (0.28 + 0.72 * CGFloat(wave))
+                    }
+                }
+            } else {
+                bars { _ in maxHeight * 0.32 }
             }
         }
         .frame(height: maxHeight, alignment: .bottom)
         .allowsHitTesting(false)
-        .onAppear { animate = isPlaying }
-        .onChange(of: isPlaying) { playing in animate = playing }
+    }
+
+    private func bars(_ height: (Int) -> CGFloat) -> some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule()
+                    .fill(color)
+                    .frame(width: barWidth, height: height(i))
+            }
+        }
+        .frame(height: maxHeight, alignment: .bottom)
     }
 }
 

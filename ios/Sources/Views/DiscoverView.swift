@@ -1292,10 +1292,18 @@ struct DiscoverView: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .frame(width: 28, height: 28)
-                        .background(.white.opacity(0.24), in: Circle())
+                    // 🔴 v3.1.10：去掉暂停图标，播放中显示均衡器动态条。
+                    ZStack {
+                        Circle().fill(.white.opacity(0.24))
+                        if playing {
+                            EqualizerBars(isPlaying: true, color: .white, barWidth: 2, maxHeight: 13)
+                        } else {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .frame(width: 28, height: 28)
                 }
                 .foregroundStyle(.white)
                 .padding(10)
@@ -2007,8 +2015,20 @@ struct DiscoverView: View {
         }
         if pool.isEmpty { pool = dedupSongs(guessSongs + dailySongs) }
         guard !pool.isEmpty else { return }
+        // 🔴 v3.1.10：两栏不要出现同一首歌 —— 先剔除「和…相似」那栏已经用掉的歌。
+        pool = excludingSongs(pool, used: similarLikeSongs)
         peopleAlsoLikeSongs = Array(dedupSongs(pool).prefix(12))
         Log.info("发现页", "喜欢听什么歌的人也喜欢听 \(peopleAlsoLikeSongs.count) 首（种子 \(seed.title)，已剔除本歌手）")
+    }
+
+    /// 🔴 v3.1.10：去掉与另一栏重复的歌（按 id 与归一化歌名双判）。
+    private func excludingSongs(_ songs: [Song], used: [Song]) -> [Song] {
+        guard !used.isEmpty else { return songs }
+        let ids = Set(used.map { $0.id })
+        let titles = Set(used.map { normalizedTitle($0.title) })
+        return songs.filter { s in
+            !ids.contains(s.id) && !titles.contains(normalizedTitle(s.title))
+        }
     }
 
     /// 歌名归一化：去掉括号里的版本信息（(DJ版)/(Live)/（伴奏）等）、空格、大小写。
@@ -2028,10 +2048,17 @@ struct DiscoverView: View {
         guard !isLoadingSimilarLike else { return }
         isLoadingSimilarLike = true
         defer { isLoadingSimilarLike = false }
-        guard let seed = library.favorites.randomElement()
+        // 🔴 v3.1.10：两张卡用的种子必须是不同的歌（之前两边随机到同一首，
+        //    出现「喜欢听『一半清醒一半醉』」和「和『一半清醒一半醉』相似」两栏内容一模一样）。
+        let pool: [Song] = Array(library.favorites) + Array(library.history.prefix(30)) + guessSongs + dailySongs
+        let peopleSeedNorm = normalizedTitle(peopleAlsoLikeSeedTitle)
+        let seed = pool.first(where: { s in
+            !s.title.isEmpty && (peopleSeedNorm.isEmpty || normalizedTitle(s.title) != peopleSeedNorm)
+        }) ?? library.favorites.randomElement()
                 ?? Array(library.history.prefix(30)).randomElement()
                 ?? guessSongs.randomElement()
-                ?? dailySongs.randomElement() else { return }
+                ?? dailySongs.randomElement()
+        guard let seed else { return }
         similarLikeSeedTitle = seed.cleanTitle
         let seedNorm = normalizedTitle(seed.title)
         let raw = (try? await KugouClient.shared.searchSongs(keyword: seed.cleanTitle, limit: 30)) ?? []
@@ -2053,6 +2080,8 @@ struct DiscoverView: View {
         }
         if list.isEmpty { list = dedupSongs(guessSongs + dailySongs) }
         guard !list.isEmpty else { return }
+        // 🔴 v3.1.10：剔除「喜欢听…的人也喜欢听」那栏已经出现的歌，两栏不再重复。
+        list = excludingSongs(list, used: peopleAlsoLikeSongs)
         similarLikeSongs = Array(list.prefix(12))
         Log.info("发现页", "相似推荐 \(similarLikeSongs.count) 首（种子 \(seed.title)，已排除同名）")
     }

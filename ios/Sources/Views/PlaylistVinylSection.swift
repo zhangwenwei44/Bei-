@@ -171,15 +171,20 @@ struct PlaylistVinylSection: View {
                     Task { await play(playlist) }
                 }
             } label: {
-                // 🔴 v3.1.9：按用户要求与「热门歌手专辑」播放器卡完全一致 ——
-                //    28×28 半透明白圆 + 白色 14pt 播放/暂停图标；不再有加载圆圈、不再做均衡器动效。
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-                    .background(.white.opacity(0.24), in: Circle())
-                    .animation(.easeOut(duration: 0.16), value: playing)
-                    .contentShape(Circle())
+                // 🔴 v3.1.10：去掉暂停图标。播放中显示白色均衡器动态条（与顶部大卡同款，相位错开持续跳动），
+                //    暂停时仍是白色半透明圆 + 白色播放三角。
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.24))
+                    if playing {
+                        EqualizerBars(isPlaying: true, color: .white, barWidth: 2, maxHeight: 13)
+                    } else {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
             }
             .buttonStyle(PlayPulseButtonStyle())
             .padding(9)
