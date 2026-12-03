@@ -135,7 +135,7 @@ struct FeedSkeleton: View {
     var body: some View {
         SkeletonShimmer {
             VStack(alignment: .leading, spacing: 0) {
-                // 1. 新歌速递：板块标题 + 四张 120 小卡（封面 + 两行文字）
+                // 1. 歌单推荐：板块标题 + 横滑歌单卡（120 封面 + 两行文字）
                 skeletonHeader
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(0..<4, id: \.self) { _ in
@@ -151,33 +151,9 @@ struct FeedSkeleton: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 12)
+                .padding(.top, 10)
 
-                // 2. 抖音热歌推荐：板块标题 + 一张大卡（左封面 + 右歌名/标签）
-                skeletonHeader
-                SkeletonBlock(width: 343, height: 124, corner: 5)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-
-                // 3. 猜你喜欢：板块标题 + 三张 120 小卡
-                skeletonHeader
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(0..<3, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: 6) {
-                            SkeletonBlock(width: 120, height: 120, corner: 5)
-                            SkeletonBlock(width: 86, height: 13, corner: 4,
-                                          color: SkeletonPalette.text)
-                            SkeletonBlock(width: 58, height: 11, corner: 4,
-                                          color: SkeletonPalette.soft)
-                        }
-                        .frame(width: 120, alignment: .leading)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-
-                // 4. 热门歌手：板块标题 + 五个 64 圆形头像 + 名字条
+                // 2. 热门歌手：板块标题 + 五个 64 圆形头像 + 名字条
                 skeletonHeader
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(0..<5, id: \.self) { _ in
@@ -193,7 +169,7 @@ struct FeedSkeleton: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
 
-                // 5. 热门歌手专辑：板块标题 + 148 正方形播放器 + 两张 128 黑胶
+                // 3. 热门歌手专辑：板块标题 + 148 正方形播放器 + 两张 128 黑胶
                 skeletonHeader
                 HStack(alignment: .center, spacing: 14) {
                     SkeletonBlock(width: 148, height: 148, corner: 5)
@@ -204,7 +180,7 @@ struct FeedSkeleton: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
 
-                // 6. 精选榜单：板块标题 + 三张彩色榜单卡 + 两行文字
+                // 4. 精选榜单：板块标题 + 三张彩色榜单卡 + 两行文字
                 skeletonHeader
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(0..<3, id: \.self) { _ in

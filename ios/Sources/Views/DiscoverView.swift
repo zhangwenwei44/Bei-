@@ -48,6 +48,10 @@ struct DiscoverView: View {
     @State private var albumPlayerPair: ArtistAlbum?
     @State private var albumPlayerSongs: [Song] = []
     @State private var isLoadingAlbumPlayer = false
+    /// 🔴 v3.0.71：右侧黑胶列 = 「还没推进播放器的专辑队列」（按加载顺序）。
+    ///    之前用「pairs 里排除当前那张」，推掉第二张后第一张又跑回列首，
+    ///    看起来就只有两张唱片来回换。现在推过一张就从队列里真正移除。
+    @State private var artistAlbumRemaining: [ArtistAlbum] = []
     /// 🔴 v3.0.61：右侧黑胶滑动列的位移/吸附索引。
     @State private var vinylIndex = 0
     /// 🔴 v3.0.67：拖拽位移改用 GestureState —— 手势被打断/取消时它自己归零，
@@ -1129,6 +1133,11 @@ struct DiscoverView: View {
             }
         }
         artistAlbums = result
+        // 播放器卡先摆第一张，其余进「待推队列」。
+        if let first = result.first {
+            if albumPlayerPair == nil { albumPlayerPair = first }
+            artistAlbumRemaining = Array(result.dropFirst())
+        }
         Log.info("发现页", "热门歌手专辑加载 \(artistAlbums.count)/\(picks.count * 2)")
     }
 
@@ -1240,7 +1249,8 @@ struct DiscoverView: View {
     private var artistAlbumSection: some View {
         let pairs = artistAlbums
         let current = albumPlayerPair ?? pairs.first
-        let others = pairs.filter { $0.id != current?.id }
+        // 🔴 v3.0.71：右侧列直接就是「待推队列」，推掉的唱片不会绕回来。
+        let others = artistAlbumRemaining
         return VStack(alignment: .leading, spacing: 0) {
             sectionHeader("热门歌手专辑") { EmptyView() }
 
@@ -1324,6 +1334,11 @@ struct DiscoverView: View {
         let wasPlaying = store.isPlaying
         albumPlayerSongs = []
         albumPlayerPair = pair
+        // 🔴 v3.0.71：推进来的这张从待推队列里真正移除，下一张补位。
+        if let idx = artistAlbumRemaining.firstIndex(where: { $0.id == pair.id }) {
+            artistAlbumRemaining.remove(at: idx)
+            vinylIndex = min(vinylIndex, max(0, artistAlbumRemaining.count - 1))
+        }
         Haptics.soft()
         guard wasPlaying else { return }
         isLoadingAlbumPlayer = true
