@@ -115,6 +115,11 @@ struct DiscoverView: View {
     @State private var similarLikeSeedTitle: String = ""
     @State private var isLoadingSimilarLike = false
     @State private var rankBigCardPage = 0
+    /// 🔴 v3.1.1：「歌单推荐」改成热门歌手专辑的黑胶版式后，当前摆在播放器卡位的那张歌单。
+    @State private var playlistFeatureIndex = 0
+    /// 🔴 v3.1.1：歌单黑胶列的拖动位移（与热门歌手专辑同一套手感）。
+    @GestureState private var playlistVinylDrag: CGFloat = 0
+    @State private var playlistVinylIndex = 0
     /// 🔴 v2.9.6：「至臻音质」主题歌单的歌曲（供「歌单推荐」大卡使用）
     @State private var hallSongs: [Song] = []
 
@@ -977,15 +982,16 @@ struct DiscoverView: View {
             // 🔴 v2.9.7(二)：用户要求「新歌推荐」下面加回「经典推荐」，
             // 经典推荐下面再加「DJ推荐」，然后才接「歌单推荐」→「专辑推荐」→「榜单推荐」。
             bigCardsGrid
+            // 🔴 v3.1.1：按用户要求，经典推荐 / DJ推荐 上移到「猜你喜欢」下面。
+            classicSection
+            djSection
             artistGuessSection
             // 🔴 v3.0.58：新增两个按「喜欢的歌」扩散的板块。
             peopleAlsoLikeSection
             similarLikeSection
-            classicSection
-            djSection
-            userPlaylistSection
-            // 🔴 v2.9.11：热门歌手（横向头像排）下移到「歌单推荐」下面
+            // 🔴 v3.1.1：热门歌手（横向头像排）上移到「歌单推荐」板块上方。
             artistStripSection
+            userPlaylistSection
             artistAlbumSection
             rankRecommendSection
         })
@@ -1053,7 +1059,11 @@ struct DiscoverView: View {
     /// 显示方式与上面的「新歌推荐」一致（一行横滑、无页码点）：
     /// 封面 + 歌单名 + 创建者。数据复用首页已经加载好的 recommendedPlaylists，不额外发请求。
     private var userPlaylistSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let all = Array(recommendedPlaylists.prefix(12))
+        let current = all.isEmpty ? nil : all[min(max(0, playlistFeatureIndex), all.count - 1)]
+        let currentID = current?.id ?? ""
+        let others = all.filter { $0.id != currentID }
+        return VStack(alignment: .leading, spacing: 0) {
             sectionHeader("歌单推荐") {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { selectedTab = .playlists }
@@ -1064,47 +1074,184 @@ struct DiscoverView: View {
                 .buttonStyle(.plain)
             }
 
-            if recommendedPlaylists.isEmpty {
-                // 🔴 2026-11-10：加载菊花 → 按真实卡片版式摆灰色占位块 + 匀速扫光。
-                SlideCardsSkeleton()
+            if all.isEmpty {
+                // 🔴 v3.1.1：占位也按新的黑胶版式摆（148 方卡 + 右边缘露出的圆盘 + 一排圆盘）。
+                playlistVinylSkeleton
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) {
-                        ForEach(Array(recommendedPlaylists.prefix(12))) { playlist in
-                            slidePlaylistCard(playlist)
+                // 🔴 v3.1.1：按用户要求，歌单推荐换成「热门歌手专辑」那套黑胶版式：
+                //    左边 148 正方形卡 + 右边缘露出半张黑胶，其余歌单做成黑胶横滑列，
+                //    点/拖后面那张就把它吸进卡片位。
+                ZStack(alignment: .topLeading) {
+                    playlistVinylRow(others, leadingInset: 148 + playlistDiscPeek + 8)
+                        .zIndex(1)
+                    ZStack(alignment: .leading) {
+                        playlistPeekDisc(current)
+                        if let current {
+                            playlistFeatureCard(current)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 2)
+                    .frame(width: 148, height: 148, alignment: .leading)
+                    .zIndex(2)
                 }
+                .frame(height: 148)
+                .padding(.horizontal, 16)
             }
         }
     }
 
-    /// 横滑歌单卡：封面 + 歌单名 + 创建者（与「新歌推荐」的横滑歌曲卡同一套版式）。
-    private func slidePlaylistCard(_ playlist: Playlist) -> some View {
+    /// 歌单推荐空态占位：148 方卡 + 右边缘露出的圆盘 + 后续 3 个圆盘。
+    private var playlistVinylSkeleton: some View {
+        SkeletonShimmer {
+            ZStack(alignment: .topLeading) {
+                HStack(spacing: 12) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        SkeletonBlock(width: albumDiscSize, height: albumDiscSize, corner: albumDiscSize / 2)
+                            .clipShape(Circle())
+                    }
+                }
+                .padding(.leading, 148 + albumDiscPeek + 8)
+                .frame(height: 148, alignment: .center)
+
+                ZStack(alignment: .leading) {
+                    SkeletonBlock(width: albumDiscSize, height: albumDiscSize, corner: albumDiscSize / 2)
+                        .clipShape(Circle())
+                        .offset(x: 148 - albumDiscSize + albumDiscPeek)
+                    SkeletonBlock(width: 148, height: 148, corner: 5)
+                }
+                .frame(width: 148, height: 148, alignment: .leading)
+            }
+            .frame(height: 148)
+            .padding(.horizontal, 16)
+        }
+        .frame(height: 148)
+        .allowsHitTesting(false)
+    }
+
+    /// 歌单版黑胶直径 / 露出量：与热门歌手专辑完全一致（128 / 58）。
+    private var playlistDiscSize: CGFloat { albumDiscSize }
+    private var playlistDiscPeek: CGFloat { albumDiscPeek }
+
+    /// 吸进卡片位的那张歌单，做成从卡片右边缘露出的黑胶（画在卡片下层）。
+    private func playlistPeekDisc(_ playlist: Playlist?) -> some View {
+        let size = playlistDiscSize
+        return VinylDisc(size: size, isSpinning: false,
+                         coverURL: playlist?.coverURL,
+                         fallbackKeys: playlist.map { [$0.id] } ?? [],
+                         seed: playlist?.name ?? "playlist-peek",
+                         hasShadow: false,
+                         retainPrevious: false)
+            .id(playlist?.id ?? "playlist-peek")
+            .frame(width: size, height: size)
+            .offset(x: 148 - size + playlistDiscPeek)
+            .animation(.spring(response: 0.34, dampingFraction: 0.8), value: playlist?.id)
+    }
+
+    /// 卡片位：当前歌单的 148 正方形封面 + 歌名/创建者，点一下进歌单详情页。
+    private func playlistFeatureCard(_ playlist: Playlist) -> some View {
         NavigationLink {
             PlaylistDetailView(playlist: playlist)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottom) {
                 CoverImage(url: playlist.coverURL,
                            fallbackKeys: [playlist.id],
                            seed: playlist.name,
-                           size: 120,
-                           corner: 5)
-                Text(playlist.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(AppStyle.primaryText)
-                    .lineLimit(1)
-                Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
-                    .font(.system(size: 11))
-                    .foregroundStyle(AppStyle.tertiaryText)
-                    .lineLimit(1)
+                           size: 300, corner: 5,
+                           displayWidth: 148, displayHeight: 148, hiRes: true)
+                    .id(playlist.id)
+                    .frame(width: 148, height: 148)
+
+                LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                               startPoint: .center, endPoint: .bottom)
+
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(playlist.name)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(width: 28, height: 28)
+                        .background(.white.opacity(0.24), in: Circle())
+                }
+                .foregroundStyle(.white)
+                .padding(10)
             }
-            .frame(width: 120)
+            .frame(width: 148, height: 148)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// 右侧黑胶列：点一张就把它吸进卡片位；左右拖动看后续歌单（不回换当前那张）。
+    private func playlistVinylRow(_ others: [Playlist], leadingInset: CGFloat) -> some View {
+        let size = playlistDiscSize
+        let step = size + 12
+        return GeometryReader { _ in
+            HStack(spacing: 12) {
+                ForEach(others) { playlist in
+                    VinylDisc(size: size, isSpinning: false,
+                              coverURL: playlist.coverURL,
+                              fallbackKeys: [playlist.id],
+                              seed: playlist.name,
+                              hasShadow: false)
+                        .frame(width: size, height: size)
+                        .contentShape(Circle())
+                        .onTapGesture {
+                            if let idx = recommendedPlaylists.firstIndex(where: { $0.id == playlist.id }) {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                                    playlistFeatureIndex = idx
+                                    playlistVinylIndex = 0
+                                }
+                                Haptics.soft()
+                            }
+                        }
+                }
+            }
+            .padding(.leading, leadingInset)
+            .frame(height: 148, alignment: .center)
+            .offset(x: -CGFloat(min(playlistVinylIndex, max(0, others.count - 1))) * step + playlistVinylDrag)
+            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: playlistVinylIndex)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .updating($playlistVinylDrag) { value, state, _ in
+                        state = value.translation.width
+                    }
+                    .onEnded { g in
+                        let dx = g.translation.width
+                        guard abs(dx) > 40, others.count > 1 else { return }
+                        let steps = max(1, Int((abs(dx) / step).rounded()))
+                        if dx < 0 {
+                            // 推进：把贴在卡片旁边的那张吸进去，索引只往前挪「看」的位置。
+                            let slot = min(playlistVinylIndex, others.count - 1)
+                            let target = others[slot]
+                            if let idx = recommendedPlaylists.firstIndex(where: { $0.id == target.id }) {
+                                autoAbsorbPlaylist(idx)
+                            }
+                            playlistVinylIndex = max(0, min(slot + steps - 1, others.count - 1))
+                        } else {
+                            playlistVinylIndex = max(0, playlistVinylIndex - steps)
+                        }
+                    }
+            )
+        }
+        .frame(height: 148)
+        .clipped()
+    }
+
+    /// 把第 idx 张歌单吸进卡片位（推完的那张不删，其余仍在列里循环）。
+    private func autoAbsorbPlaylist(_ idx: Int) {
+        guard recommendedPlaylists.indices.contains(idx), idx != playlistFeatureIndex else { return }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            playlistFeatureIndex = idx
+        }
+        Haptics.soft()
     }
 
     // MARK: 🔴 v2.9.17 热门歌手专辑（原「专辑推荐」板块改为展示热门歌手的专辑）
@@ -1588,6 +1735,49 @@ struct DiscoverView: View {
         })
     }
 
+    /// 🔴 v3.1.1：榜单推荐（大卡翻页）的占位 —— 之前复用 SlideCardsSkeleton（120 小方卡 + 两行字），
+    ///    与真实大卡（190×124 区：124 封面 + 露出黑胶 + 右侧歌名/标签 + 播放圆钮 + 标签胶囊）完全不是一套版式，
+    ///    用户截图说的「榜单推荐占位图还是旧版」就是这个。这里按真实大卡像素对齐摆灰块。
+    private func rankBigCardSkeleton() -> some View {
+        SkeletonShimmer {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 14) {
+                    ZStack(alignment: .leading) {
+                        SkeletonBlock(width: 116, height: 116, corner: 58)
+                            .clipShape(Circle())
+                            .offset(x: 70)
+                        SkeletonBlock(width: 124, height: 124, corner: 5)
+                    }
+                    .frame(width: 190, height: 124, alignment: .leading)
+
+                    VStack(alignment: .trailing, spacing: 8) {
+                        SkeletonBlock(width: 132, height: 17, corner: 4)
+                        SkeletonBlock(width: 76, height: 13, corner: 4)
+                        SkeletonBlock(width: 104, height: 18, corner: 6)
+                        Spacer(minLength: 12)
+                        HStack {
+                            Spacer(minLength: 0)
+                            SkeletonBlock(width: 48, height: 48, corner: 24)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+
+                HStack(spacing: 8) {
+                    SkeletonBlock(width: 64, height: 20, corner: 6)
+                    SkeletonBlock(width: 58, height: 20, corner: 6)
+                    Spacer(minLength: 0)
+                    SkeletonBlock(width: 52, height: 20, corner: 6)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 400, alignment: .top)
+        }
+        .frame(height: 400, alignment: .top)
+        .allowsHitTesting(false)
+    }
+
     // MARK: 🔴 v3.0.50 猜你喜欢下面的两个新板块（横排「歌单行」样式，对照官方图 3/4）
 
     private func chunk3(_ songs: [Song]) -> [[Song]] {
@@ -1937,7 +2127,7 @@ struct DiscoverView: View {
     private func rankCardPageView(songs: [Song], tag: String, sourceTitle: String,
                                   playlistID: String, pageIndex: Int, desc: String) -> AnyView {
         if songs.isEmpty {
-            return AnyView(SlideCardsSkeleton()
+            return AnyView(rankBigCardSkeleton()
                 .padding(.horizontal, 16)
                 .tag(pageIndex))
         } else {

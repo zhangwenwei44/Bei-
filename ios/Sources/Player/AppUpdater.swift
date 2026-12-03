@@ -413,9 +413,20 @@ final class AppUpdater: ObservableObject {
         return body
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("<") }
+            // 🔴 v3.1.1：Release 正文是 markdown，之前原样显示「### 标题」「- 列表」，
+            // 这里把标题行整行去掉、列表符号剥掉，只留纯文字。
+            .filter { !$0.isEmpty && !$0.hasPrefix("<") && !$0.hasPrefix("#") }
+            .map { line -> String in
+                var text = line.replacingOccurrences(of: "**", with: "")
+                for marker in ["- ", "* ", "+ ", "· "] where text.hasPrefix(marker) {
+                    text = String(text.dropFirst(marker.count))
+                    break
+                }
+                return text.trimmingCharacters(in: .whitespaces)
+            }
+            .filter { !$0.isEmpty }
             .prefix(limit)
-            .map { $0.replacingOccurrences(of: "**", with: "") }
+            .map { $0 }
     }
 }
 

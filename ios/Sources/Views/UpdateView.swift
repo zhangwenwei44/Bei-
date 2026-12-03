@@ -366,12 +366,6 @@ struct UpdateView: View {
                     .foregroundStyle(AppStyle.onAccent)
             }
             .buttonStyle(.plain)
-
-            if let url = URL(string: release.html_url) {
-                Link("或用浏览器下载", destination: url)
-                    .font(.system(size: 12))
-                    .foregroundStyle(AppStyle.secondaryText)
-            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)

@@ -22,17 +22,13 @@ struct ForceUpdateView: View {
                 // 🔴 v2.6.3 排版重做：图标 → 标题 → 版本对照胶囊 → 更新内容卡片，
                 // 各区独立成块、左对齐的说明列表收进卡片里，不再是一坨挤在一起的文字。
                 VStack(spacing: 14) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .fill(LinearGradient(colors: [AppStyle.accent, AppStyle.like],
-                                                 startPoint: .topLeading,
-                                                 endPoint: .bottomTrailing))
-                            .frame(width: 88, height: 88)
-                            .shadow(color: AppStyle.accent.opacity(0.35), radius: 16, y: 8)
-                        Image(systemName: "arrow.down.circle.fill")
-                            .font(.system(size: 42))
-                            .foregroundStyle(AppStyle.onAccent)
-                    }
+                    // 🔴 v3.1.1：顶部图标改用 App 真实图标（与桌面图标一致），不再是渐变方块 + 箭头。
+                    Image("AppIconImage")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 88, height: 88)
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .shadow(color: AppStyle.accent.opacity(0.28), radius: 16, y: 8)
 
                     Text("发现新版本")
                         .font(.system(size: 24, weight: .bold))
@@ -138,7 +134,6 @@ struct ForceUpdateView: View {
                     .foregroundStyle(AppStyle.secondaryText)
                     .multilineTextAlignment(.center)
                 reinstallButton
-                browserButton
             }
 
         default:
@@ -157,8 +152,6 @@ struct ForceUpdateView: View {
                 .buttonStyle(.plain)
                 .disabled(updater.phase.isBusy)
                 .opacity(updater.phase.isBusy ? 0.6 : 1)
-
-                browserButton
             }
         }
     }
@@ -178,24 +171,6 @@ struct ForceUpdateView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
                 .background(AppStyle.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 兜底：直接打开 GitHub Release 页用浏览器下载
-    private var browserButton: some View {
-        Button {
-            if let release = updater.forceRelease,
-               let url = URL(string: release.html_url) {
-                UIApplication.shared.open(url)
-            }
-            Haptics.light()
-        } label: {
-            Text("用浏览器下载")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(AppStyle.accent)
-                .frame(maxWidth: .infinity)
-                .frame(height: 40)
         }
         .buttonStyle(.plain)
     }
