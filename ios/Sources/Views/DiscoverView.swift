@@ -1294,14 +1294,22 @@ struct DiscoverView: View {
                     }
                     .onEnded { g in
                         let dx = g.translation.width
-                        guard abs(dx) > 40, others.count > 1, dx < 0 else { return }
-                        // 🔴 v3.0.69：推的是「原本贴在播放位旁边、被推进卡里的那一张」。
-                        //    旧算法用位移取整算出「推完之后停在播放位上的那张」，等于把补位的那张
-                        //    当成目标 —— 推《生如歌》进卡，卡片却变成下一张《天龙八部》（用户说的「对不上」）。
-                        let slot = min(vinylIndex, others.count - 1)
-                        let target = others[slot]
-                        Log.info("发现页", "黑胶推进 \(target.album.name)（\(target.artist.name)）")
-                        Task { await absorbArtistAlbum(target) }
+                        guard abs(dx) > 40, others.count > 1 else { return }
+                        let steps = max(1, Int((abs(dx) / step).rounded()))
+                        if dx < 0 {
+                            // 🔴 v3.0.70：推入的是「原本贴在播放位旁边、被推进卡里的那一张」，
+                            //    不能再用位移取整去算（那会算成补位的那张 → 推 A 播 B）。
+                            //    推完之后索引前进 steps-1，列表又短了一张，正好把下一批唱片补到视野里，
+                            //    所以可以一张张一直推下去（之前索引卡在 0，看起来只有两张能推）。
+                            let slot = min(vinylIndex, others.count - 1)
+                            let target = others[slot]
+                            Log.info("发现页", "黑胶推进 \(target.album.name)（\(target.artist.name)）")
+                            Task { await absorbArtistAlbum(target) }
+                            vinylIndex = max(0, min(slot + steps - 1, others.count - 2))
+                        } else {
+                            // 往回拖：只把列表退回去看，不换播放的专辑。
+                            vinylIndex = max(0, vinylIndex - steps)
+                        }
                     }
             )
         }
