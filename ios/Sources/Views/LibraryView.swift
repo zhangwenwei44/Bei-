@@ -717,6 +717,11 @@ private struct KugouLibraryPage: View {
                 // 🔴 v2.9.6(修正)：整页固定渐变（与主页/搜索/设置一致），上滑不消失。
                 // 顶栏（账号卡+板块滑块）仍是固定的、不参与滚动，蓝色渐变带从顶部一直铺下来。
                 .kugouPinnedTopFade(height: 280)
+                // 🔴 v3.1.12：在别处收藏 / 取消收藏 / 删除 / 新建酷狗歌单后，曲库列表自动刷新，
+                //    修「详情页收藏了，收藏歌单列表里看不到」。
+                .onReceive(NotificationCenter.default.publisher(for: .kugouPlaylistsDidChange)) { _ in
+                    Task { await reloadPlaylists() }
+                }
                 // 删除歌单的确认弹窗挂在这里（和新建弹窗挂在不同节点上，
                 // 同一层叠多个 alert 会出现「只有一个弹得出来」的问题）
                 .alert("删除歌单",

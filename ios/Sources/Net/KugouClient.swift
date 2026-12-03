@@ -3,6 +3,12 @@ import UIKit
 import CommonCrypto
 import Security
 
+extension Notification.Name {
+    /// 🔴 v3.1.12：酷狗账号的云歌单发生变化（新建 / 收藏 / 取消收藏 / 删除）。
+    /// 「我的私藏歌单」和曲库「收藏歌单」收到后重新拉一次列表，收藏完立刻能看到。
+    static let kugouPlaylistsDidChange = Notification.Name("aurora.kugouPlaylistsDidChange")
+}
+
 /// 酷狗音乐直连接口。搜索 / 歌词 / 榜单 / 封面都走这里。
 ///
 /// 播放地址的 `v5/url` 需要设备指纹（mid / dfid / clientver 组合），无设备态下
@@ -2880,6 +2886,7 @@ final class KugouClient {
                     ?? Self.deepString(json, path: ["data", "info", "listid"])
                     ?? ""
                 Log.info("酷狗", "新建歌单成功：\(trimmed) listid=[\(listid)]")
+                NotificationCenter.default.post(name: .kugouPlaylistsDidChange, object: nil)
                 return listid
             } catch {
                 lastError = error
@@ -2889,12 +2896,73 @@ final class KugouClient {
         throw lastError ?? KugouError.parse("新建歌单失败，请稍后再试")
     }
 
+    /// 🔴 v3.1.12：收藏别人的歌单（写进酷狗账号的「收藏歌单」）。
+    ///
+    /// 协议与新建同一个入口 `POST /v5/add_list`，区别是：
+    /// · `type = 1`（0=新建，1=收藏别人的歌单）
+    /// · 带上来源歌单 `list_create_listid` / `list_create_userid`
+    /// 官方客户端收藏后，`v7/get_all_list` 返回的条目 type 也是 1，
+    /// 所以「我的私藏歌单 / 曲库-收藏歌单」能直接看到它。
+    func collectPlaylist(listid: String, name: String, creatorUserID: Int = 0) async throws {
+        guard KugouAuth.shared.isLoggedIn else { throw KugouError.parse("请先登录酷狗") }
+        if KugouAuth.shared.dfid == "-" { await registerDevice() }
+        let sourceID = Int(listid) ?? 0
+        guard sourceID > 0 else { throw KugouError.parse("歌单 ID 无效，无法收藏") }
+
+        let userId = KugouAuth.shared.userId
+        let token = KugouAuth.shared.token
+        let clienttime = "\(Int(Date().timeIntervalSince1970))"
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let body: [String: Any] = [
+            "userid": Int(userId) ?? 0,
+            "token": token,
+            "total_ver": 0,
+            "name": trimmed.isEmpty ? "收藏歌单" : trimmed,
+            "type": 1,
+            "source": 1,
+            "is_pri": 0,
+            "list_create_userid": creatorUserID,
+            "list_create_listid": sourceID,
+            "list_create_gid": "",
+            "from_shupinmv": 0,
+        ]
+        let query: [String: String] = [
+            "dfid": dfid,
+            "mid": mid,
+            "uuid": "-",
+            "appid": gatewayAppID,
+            "clientver": gatewayClientVer,
+            "clienttime": clienttime,
+            "token": token,
+            "userid": userId,
+            "last_time": clienttime,
+            "last_area": "gztx",
+        ]
+
+        var lastError: Error?
+        for path in ["/v5/add_list", "/cloudlist.service/v5/add_list", "/v4/add_list"] {
+            do {
+                let json = try await cloudlistPost(path: path, query: query, body: body)
+                try Self.checkCloudlistResult(json, action: "收藏歌单")
+                Log.info("酷狗", "收藏歌单成功：listid=\(sourceID) name=\(trimmed)")
+                NotificationCenter.default.post(name: .kugouPlaylistsDidChange, object: nil)
+                return
+            } catch {
+                lastError = error
+                Log.error("酷狗", "收藏歌单 \(path) 失败：\(error.localizedDescription)")
+            }
+        }
+        throw lastError ?? KugouError.parse("收藏歌单失败，请稍后再试")
+    }
+
     /// 删除（或取消收藏）一个酷狗云歌单。
     ///
     /// 协议：`POST /v3/delete_list`（x-router: cloudlist.service.kugou.com）
     /// body: {userid, token, listid, total_ver:0, type:0}
     /// 同样做多版本路由兜底（v3 → v2 → v5），只认 error_code=0。
-    func deletePlaylist(_ listid: String) async throws {
+    /// `type`：0=自己创建的歌单，1=收藏别人的歌单（取消收藏走 1）。
+    func deletePlaylist(_ listid: String, type: Int = 0) async throws {
         guard KugouAuth.shared.isLoggedIn else { throw KugouError.parse("请先登录酷狗") }
         if KugouAuth.shared.dfid == "-" { await registerDevice() }
 
@@ -2907,7 +2975,7 @@ final class KugouClient {
             "token": token,
             "listid": Int(listid) ?? listid,
             "total_ver": 0,
-            "type": 0,                  // 0=自己创建的歌单，1=收藏的歌单
+            "type": type,               // 0=自己创建的歌单，1=收藏的歌单
         ]
         let query: [String: String] = [
             "dfid": dfid,
@@ -2926,7 +2994,8 @@ final class KugouClient {
             do {
                 let json = try await cloudlistPost(path: path, query: query, body: body)
                 try Self.checkCloudlistResult(json, action: "删除歌单")
-                Log.info("酷狗", "删除歌单成功：listid=\(listid)")
+                Log.info("酷狗", "删除歌单成功：listid=\(listid) type=\(type)")
+                NotificationCenter.default.post(name: .kugouPlaylistsDidChange, object: nil)
                 return
             } catch {
                 lastError = error

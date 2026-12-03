@@ -242,6 +242,10 @@ struct DiscoverView: View {
             .onChange(of: kugouAuth.isLoggedIn) { logged in
                 if logged { Task { await loadMyPlaylists(force: true) } }
             }
+            // 🔴 v3.1.12：在任何页面收藏 / 取消收藏 / 删除 / 新建了酷狗歌单后，这里跟着刷新。
+            .onReceive(NotificationCenter.default.publisher(for: .kugouPlaylistsDidChange)) { _ in
+                Task { await loadMyPlaylists(force: true) }
+            }
             // 🔴 v2.9.6(修正)：酷狗风格背景 —— 顶部淡蓝渐变钉在页面顶部，上滑不消失。
             // 渐变挂在 ScrollView 自身的背景上（相对可视区域固定），而不是滚动内容里。
             .kugouPinnedTopFade(height: 280)

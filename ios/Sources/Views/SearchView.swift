@@ -329,37 +329,46 @@ struct SearchView: View {
 
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(results.playlists) { playlist in
-                            NavigationLink {
-                                // 🔴 v3.1.4：搜索页歌单改用轻量详情页（带 10 秒硬超时），
-                                //    不再推沉浸式大容器，避免整页冻住、点不动。
-                                SearchPlaylistDetailView(playlist: playlist)
-                            } label: {
-                                HStack(spacing: 14) {
-                                    CoverImage(url: playlist.coverURL,
-                                               fallbackKeys: [playlist.id],
-                                               seed: playlist.name, size: 56, corner: 5)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(playlist.name)
-                                            .font(.system(size: 15, weight: .medium))
-                                            .foregroundStyle(AppStyle.primaryText)
-                                            .lineLimit(2)
-                                        Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(AppStyle.secondaryText)
-                                            .lineLimit(1)
+                            // 🔴 v3.1.12：行尾加「收藏歌单」心形按钮 —— 收藏直接写进酷狗账号。
+                            //    按钮放在 NavigationLink 外面，避免和整行点击（进详情）抢手势。
+                            HStack(spacing: 0) {
+                                NavigationLink {
+                                    // 🔴 v3.1.4：搜索页歌单改用轻量详情页（带 10 秒硬超时），
+                                    //    不再推沉浸式大容器，避免整页冻住、点不动。
+                                    SearchPlaylistDetailView(playlist: playlist)
+                                } label: {
+                                    HStack(spacing: 14) {
+                                        CoverImage(url: playlist.coverURL,
+                                                   fallbackKeys: [playlist.id],
+                                                   seed: playlist.name, size: 56, corner: 5)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(playlist.name)
+                                                .font(.system(size: 15, weight: .medium))
+                                                .foregroundStyle(AppStyle.primaryText)
+                                                .lineLimit(2)
+                                            Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(AppStyle.secondaryText)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
                                     }
-                                    Spacer()
+                                    .padding(.leading, 16)
+                                    .padding(.vertical, 12)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    // 🔴 v3.1.3：整行都可点（之前只有文字/封面自身能触发，
+                                    //    行内空白点下去没反应，真机上就像「点不动」）。
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(AppStyle.surface.opacity(0.5))
-                                .cornerRadius(10)
-                                // 🔴 v3.1.3：整行都可点（之前只有文字/封面自身能触发，
-                                //    行内空白点下去没反应，真机上就像「点不动」）。
-                                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .buttonStyle(.plain)
+
+                                KugouPlaylistCollectButton(
+                                    listid: PlaylistDetailView.kugouListID(from: playlist.id),
+                                    name: playlist.name)
+                                    .padding(.trailing, 10)
                             }
-                            .buttonStyle(.plain)
+                            .background(AppStyle.surface.opacity(0.5))
+                            .cornerRadius(10)
                             .padding(.horizontal, 12)
                         }
                     }

@@ -16,6 +16,62 @@ enum CollectionState {
     }
 }
 
+/// 🔴 v3.1.12：歌单「收藏」按钮 —— 直接写进酷狗账号的收藏歌单，不是只记本地。
+/// 搜索结果列表每行右侧、搜索歌单详情页顶栏都用它。
+struct KugouPlaylistCollectButton: View {
+    let listid: String
+    let name: String
+    var size: CGFloat = 36
+
+    @State private var collected = false
+    @State private var busy = false
+    @State private var notice: String?
+    @State private var showNotice = false
+
+    private var cacheKey: String { "kg-special:\(listid)" }
+
+    var body: some View {
+        Button {
+            Task { await toggle() }
+        } label: {
+            Image(systemName: collected ? "heart.fill" : "heart")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(collected ? AppStyle.accent : AppStyle.secondaryText)
+                .frame(width: size, height: size)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .task { collected = CollectionState.isCollected(cacheKey) }
+        .alert("收藏歌单", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice ?? "")
+        }
+    }
+
+    private func toggle() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if collected {
+                try await KugouClient.shared.deletePlaylist(listid, type: 1)
+            } else {
+                try await KugouClient.shared.collectPlaylist(listid: listid, name: name)
+            }
+            collected.toggle()
+            CollectionState.set(collected, for: cacheKey)
+            Haptics.light()
+            notice = collected ? "已收藏到酷狗账号的「收藏歌单」" : "已取消收藏"
+        } catch {
+            Log.error("酷狗", "收藏歌单失败：\(error.localizedDescription)")
+            notice = error.localizedDescription
+        }
+        showNotice = true
+    }
+}
+
 /// 通用歌曲列表页：用于「全部 XX」和本地歌单。
 struct SongListView: View {
     let title: String
@@ -136,6 +192,11 @@ struct SearchPlaylistDetailView: View {
         .kugouNavigationBarBackground()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                // 🔴 v3.1.12：详情页也能收藏（写进酷狗账号）。
+                KugouPlaylistCollectButton(listid: PlaylistDetailView.kugouListID(from: playlist.id),
+                                           name: playlist.name)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     playAll()
                 } label: {
@@ -248,6 +309,10 @@ struct PlaylistDetailView: View {
     @State private var errorMessage: String?
     @State private var isCollected = false
     @State private var didLoadCollection = false
+    /// 🔴 v3.1.12：收藏歌单是网络写操作 —— 防连点 + 失败要有提示（以前只有 haptic，失败完全无感）。
+    @State private var collectBusy = false
+    @State private var collectNotice: String?
+    @State private var showCollectNotice = false
 
     // 多选
     @State private var isSelecting = false
@@ -467,13 +532,14 @@ struct PlaylistDetailView: View {
                     Menu {
                         if localPlaylist == nil {
                             Button {
-                                isCollected.toggle()
-                                CollectionState.set(isCollected, for: playlist.id)
-                                Haptics.light()
+                                // 🔴 v3.1.12：以前只写本地 CollectionState，酷狗账号根本没收到 →
+                                //    「收藏了但我的收藏歌单里没有」。现在真的调云歌单收藏接口。
+                                Task { await toggleCollect() }
                             } label: {
                                 Label(isCollected ? "取消收藏" : "收藏歌单",
                                       systemImage: isCollected ? "heart.slash" : "heart")
-                            }
+                           }
+                            .disabled(collectBusy)
                         }
                         Button { Task { await downloadAllSongs() } } label: {
                             Label("下载全部", systemImage: "arrow.down.circle")
@@ -502,6 +568,11 @@ struct PlaylistDetailView: View {
                     ImmersiveBackButton(color: headerState.navContentColor)
                 }
             }
+        }
+        .alert("收藏歌单", isPresented: $showCollectNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(collectNotice ?? "")
         }
         // 🔴 2026-11-11：排序弹窗走自定义 overlay（iOS 15 链式 .sheet 只有最后一个生效）。
         .overlay(alignment: .bottom) {
@@ -546,6 +617,38 @@ struct PlaylistDetailView: View {
             }
             await load()
         }
+    }
+
+    /// 🔴 v3.1.12：真的把歌单收藏进酷狗账号（而非只改本地状态）。
+    ///    成功会等「我的私藏歌单」「曲库-收藏歌单」收到通知后自动刷新，用户立刻能看到。
+    private func toggleCollect() async {
+        guard !collectBusy else { return }
+        collectBusy = true
+        defer { collectBusy = false }
+        let listid = Self.kugouListID(from: playlist.id)
+        do {
+            if isCollected {
+                try await KugouClient.shared.deletePlaylist(listid, type: 1)
+            } else {
+                try await KugouClient.shared.collectPlaylist(listid: listid, name: playlist.name)
+            }
+            isCollected.toggle()
+            CollectionState.set(isCollected, for: playlist.id)
+            Haptics.light()
+            collectNotice = isCollected ? "已收藏到酷狗账号，可在「我的私藏歌单 / 曲库-收藏歌单」看到" : "已取消收藏"
+        } catch {
+            Log.error("酷狗", "收藏歌单失败：\(error.localizedDescription)")
+            collectNotice = error.localizedDescription
+        }
+        showCollectNotice = true
+    }
+
+    /// 各种来源的歌单 id → 酷狗云歌单 listid。
+    static func kugouListID(from raw: String) -> String {
+        for prefix in ["kg-special:", "kugou-list:"] where raw.hasPrefix(prefix) {
+            return String(raw.dropFirst(prefix.count))
+        }
+        return raw
     }
 
     /// 🔴 吸顶行：蓝色圆钮 ▶ + 播放全部 + 曲目数 + 新建歌单 + 排序 + 多选。

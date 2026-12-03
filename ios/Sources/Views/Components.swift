@@ -1674,13 +1674,16 @@ struct EqualizerBars: View {
     /// 4 根柱子的相位差（越大越错落）
     private let phases: [Double] = [0, 1.7, 0.9, 2.4]
 
+    /// 🔴 v3.1.12：用户觉得跳动太慢 → 角速度 2.4 提到 4.2（一圈约 1.5 秒，明显更欢快）。
+    private let speed: Double = 4.2
+
     var body: some View {
         Group {
             if isPlaying {
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
                     let t = context.date.timeIntervalSinceReferenceDate
                     bars(heights: (0..<4).map { i in
-                        let wave = 0.5 + 0.5 * sin(t * 2.4 + phases[i])
+                        let wave = 0.5 + 0.5 * sin(t * speed + phases[i])
                         return maxHeight * (0.28 + 0.72 * CGFloat(wave))
                     })
                 }
