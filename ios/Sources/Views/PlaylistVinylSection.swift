@@ -26,7 +26,7 @@ struct PlaylistVinylSection: View {
     @State private var featureID: String?
     /// 右侧黑胶列 = 待推队列（推过的排到队尾循环）
     @State private var queue: [Playlist] = []
-    @State private var drag: CGFloat = 0
+    @GestureState private var drag: CGFloat = 0
     @State private var scrollIndex = 0
     /// 正在拉这首歌单的歌曲
     @State private var isLoading = false
@@ -183,7 +183,7 @@ struct PlaylistVinylSection: View {
 
     /// 露在卡片右边缘的那半张黑胶（画在卡片下层）
     private var peekDisc: some View {
-        VinylDisc(size: discSize, isSpinning: false,
+        DiscoverView.VinylDisc(size: discSize, isSpinning: false,
                   coverURL: current?.coverURL,
                   fallbackKeys: current.map { [$0.id] } ?? [],
                   seed: current?.name ?? "playlist-peek",
@@ -202,7 +202,7 @@ struct PlaylistVinylSection: View {
         return GeometryReader { _ in
             HStack(spacing: 12) {
                 ForEach(queue) { playlist in
-                    VinylDisc(size: discSize, isSpinning: false,
+                    DiscoverView.VinylDisc(size: discSize, isSpinning: false,
                               coverURL: playlist.coverURL,
                               fallbackKeys: [playlist.id],
                               seed: playlist.name,

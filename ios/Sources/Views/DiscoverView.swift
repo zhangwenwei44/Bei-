@@ -3725,7 +3725,8 @@ private struct SourceStatusBadge: View {
 /// 🔴 v3.0.31：唱片中心标签也嵌入当前歌曲封面。
 /// 🔴 v3.0.32：中心封面放在转动层之外（静态），避免 TimelineView 每帧重建把封面加载
 ///    `.task` 反复取消导致中心图一直显示不出来；唱纹/底色层随唱片转动。
-private struct VinylDisc: View {
+/// 黑胶唱片（v3.1.2 起内部可见 —— 「歌单推荐 / 我的歌单」复用同一枚唱片）。
+struct VinylDisc: View {
     let size: CGFloat
     let isSpinning: Bool
     let coverURL: URL?
