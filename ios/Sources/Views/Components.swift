@@ -832,6 +832,10 @@ struct CoverImage: View {
         //    避免新歌联网失败时 installFallbackIfNeeded() 因 image != nil 跳过
         //    → 迷你条继续显示上一首封面。清空与加载绑在同一 task，顺序可靠。
         .task(id: taskKey) {
+            // 🔴 v3.0.68：换图时先清掉上一张 resolve 回来的地址。
+            //    否则 baseCandidates() 会把旧地址也算进来，命中旧图缓存 → cachedCover 非空
+            //    → image 不清空 → 新专辑/新歌先照旧图，看起来就是「换了还在显示上一张」。
+            if let u = url, resolved != u { resolved = nil }
             // 有缓存图就保留，不先清空占位；无缓存才清掉上一首，避免切页闪一下。
             // 🔴 v3.0.45：retainPreviousOnUpdate=true 时（榜单大卡换歌）即便无缓存也保留旧图，
             //    直到新图异步到位再换，杜绝切歌瞬间闪白底。

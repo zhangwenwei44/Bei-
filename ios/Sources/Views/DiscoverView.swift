@@ -1159,11 +1159,14 @@ struct DiscoverView: View {
     private func artistAlbumPeekDisc(_ pair: ArtistAlbum?) -> some View {
         let spinning = pair != nil && albumPlayerPair?.id == pair?.id && store.isPlaying
         let size = albumDiscSize
+        let aid = pair?.album.albumID ?? ""
         return VinylDisc(size: size, isSpinning: spinning,
                          coverURL: pair?.album.coverURL,
-                         fallbackKeys: (pair?.album.albumID ?? "").isEmpty ? [] : ["al:\(pair!.album.albumID)"],
+                         fallbackKeys: aid.isEmpty ? [] : ["al:\(aid)"],
                          seed: pair?.album.name ?? "hot-album",
-                         hasShadow: false)
+                         hasShadow: false,
+                         retainPrevious: false)
+            .id(aid.isEmpty ? (pair?.album.name ?? "hot-album") : aid)
             .frame(width: size, height: size)
             .offset(x: 148 - size + albumDiscPeek)
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: pair?.id)
@@ -1182,6 +1185,7 @@ struct DiscoverView: View {
                            seed: pair?.album.name ?? "hot-album",
                            size: 300, corner: 5,
                            displayWidth: 148, displayHeight: 148, hiRes: true)
+                    .id(pair?.id ?? "player")
                     .frame(width: 148, height: 148)
 
                 LinearGradient(colors: [.clear, .black.opacity(0.55)],
@@ -1281,19 +1285,24 @@ struct DiscoverView: View {
             .frame(height: 148, alignment: .center)
             .offset(x: -CGFloat(min(vinylIndex, max(0, others.count - 1))) * step + vinylDrag)
             .animation(.spring(response: 0.32, dampingFraction: 0.82), value: vinylIndex)
-            .gesture(
-                DragGesture(minimumDistance: 10)
+            // 🔴 v3.0.68：改用 simultaneousGesture —— 挂在普通 gesture 上时，外层纵向 ScrollView
+            //    一旦抢手势，拖到一半就被取消（@GestureState 归零、唱片弹回），表现就是「推不进去 / 卡住」。
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
                     .updating($vinylDrag) { value, state, _ in
                         state = value.translation.width
                     }
                     .onEnded { g in
-                        guard others.count > 1 else { return }
+                        let dx = g.translation.width
+                        guard abs(dx) > 40, others.count > 1 else { return }
                         let base = -CGFloat(min(vinylIndex, others.count - 1)) * step
-                        var idx = Int((-(base + g.translation.width) / step).rounded())
+                        var idx = Int((-(base + dx) / step).rounded())
                         idx = max(0, min(idx, others.count - 1))
                         guard idx != vinylIndex else { return }
                         vinylIndex = idx
-                        Task { await absorbArtistAlbum(others[idx]) }
+                        let target = others[idx]
+                        Log.info("发现页", "黑胶推进 \(target.album.name)（\(target.artist.name)）")
+                        Task { await absorbArtistAlbum(target) }
                     }
             )
         }
@@ -3624,6 +3633,9 @@ private struct VinylDisc: View {
     /// 🔴 v3.0.62：推荐页「热门歌手专辑」的黑胶不要投影（投影会在浅色底上糊出一块
     ///    方形色块，用户说的「方形灰色背景」）。默认 true，其它调用点不变。
     var hasShadow: Bool = true
+    /// 🔴 v3.0.68：换专辑时是否保留上一张的封面图。默认保留（列表原地不动时不闪白）；
+    ///    「推进播放器的那张」必须传 false —— 否则换专辑后中心封面还挂着上一张的图。
+    var retainPrevious: Bool = true
 
     var body: some View {
         // 🔴 v3.0.37：中心圆形歌曲封面随唱片一起转动（整盘旋转）；
@@ -3664,7 +3676,7 @@ private struct VinylDisc: View {
                        seed: seed,
                        size: 200, corner: 0,
                        displayWidth: size * 0.56, displayHeight: size * 0.56,
-                       hiRes: true, retainPreviousOnUpdate: true)
+                       hiRes: true, retainPreviousOnUpdate: retainPrevious)
                 .frame(width: size * 0.56, height: size * 0.56)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
