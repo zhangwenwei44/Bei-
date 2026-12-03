@@ -1,0 +1,316 @@
+import SwiftUI
+
+/// 🔴 v3.1.2：歌单版「黑胶轮播」板块 —— 与「热门歌手专辑」同一套视觉与手势：
+///    左侧 148 正方形卡（当前歌单）+ 右边缘露出半张黑胶 + 右侧一排可推可点的黑胶。
+///
+/// 为什么单独抽成子视图：同一套版式现在要用在两处（「歌单推荐」和「我的歌单」），
+/// 而且每处都要独立维护「待推队列 / 卡位索引 / 拖动位移」这些 @State。
+///
+/// 与上一版的两个关键修复：
+///  1. 待推队列改为「推过的排到队尾」（以前用「排除当前张」实时算，推掉第二张后
+///     第一张又回到列首，表现就是只有两张唱片能推进去）。
+///  2. 播放钮独立成按钮（不再只是卡片上的装饰图标）：整张歌单入队播放；
+///     同一张再点一次切换播放 / 暂停；拉歌单歌曲期间显示转圈。
+struct PlaylistVinylSection: View {
+    let title: String
+    let playlists: [Playlist]
+    var onMore: (() -> Void)? = nil
+    /// 卡片点按后进哪个详情页（歌单广场用 PlaylistDetailView，我的歌单用 KugouPlaylistDetail）。
+    let detail: (Playlist) -> AnyView
+    /// 拉整张歌单的歌曲（不同来源用不同接口）。
+    let songsProvider: (Playlist) async -> [Song]
+
+    @EnvironmentObject private var store: PlayerStore
+
+    /// 卡位上的那张（nil = 还没初始化，用列表第一张）
+    @State private var featureID: String?
+    /// 右侧黑胶列 = 待推队列（推过的排到队尾循环）
+    @State private var queue: [Playlist] = []
+    @State private var drag: CGFloat = 0
+    @State private var scrollIndex = 0
+    /// 正在拉这首歌单的歌曲
+    @State private var isLoading = false
+
+    /// 视觉参数与「热门歌手专辑」完全一致
+    private let cardSize: CGFloat = 148
+    private let discSize: CGFloat = 128
+    private let discPeek: CGFloat = 58
+
+    private var current: Playlist? {
+        if let featureID, let hit = playlists.first(where: { $0.id == featureID }) { return hit }
+        return playlists.first
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+
+            if playlists.isEmpty {
+                skeleton
+            } else {
+                ZStack(alignment: .topLeading) {
+                    vinylRow
+                        .zIndex(1)
+                    ZStack(alignment: .leading) {
+                        peekDisc
+                        if let current {
+                            featureCard(current)
+                                .zIndex(2)
+                        }
+                    }
+                    .frame(width: cardSize, height: cardSize, alignment: .leading)
+                    .zIndex(2)
+                }
+                .frame(height: cardSize)
+                .padding(.horizontal, 16)
+            }
+        }
+        .onAppear { sync() }
+        .onChange(of: playlists.map(\.id)) { _ in sync() }
+    }
+
+    // MARK: 头部
+
+    private var header: some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(AppStyle.primaryText)
+            Spacer()
+            if let onMore {
+                Button {
+                    onMore()
+                } label: {
+                    HStack(spacing: 2) {
+                        Text("更多").font(.system(size: 12))
+                        Image(systemName: "chevron.right").font(.system(size: 10))
+                    }
+                    .foregroundStyle(AppStyle.tertiaryText)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 44)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: 数据同步
+
+    private func sync() {
+        guard let first = playlists.first else {
+            featureID = nil
+            queue = []
+            scrollIndex = 0
+            return
+        }
+        if let featureID, playlists.contains(where: { $0.id == featureID }) {
+            // 保留用户已经推到卡位的那张，队列按「除了它之外的全部」重建
+            queue = playlists.filter { $0.id != featureID }
+        } else {
+            featureID = first.id
+            queue = Array(playlists.dropFirst())
+        }
+        scrollIndex = min(scrollIndex, max(0, queue.count - 1))
+    }
+
+    // MARK: 卡片位
+
+    private func featureCard(_ playlist: Playlist) -> some View {
+        let isThis = store.queueID == playlist.id
+        let playing = isThis && store.isPlaying
+        return ZStack(alignment: .bottomTrailing) {
+            NavigationLink {
+                detail(playlist)
+            } label: {
+                ZStack(alignment: .bottom) {
+                    CoverImage(url: playlist.coverURL,
+                               fallbackKeys: [playlist.id],
+                               seed: playlist.name,
+                               size: 300, corner: 5,
+                               displayWidth: cardSize, displayHeight: cardSize, hiRes: true)
+                        .id(playlist.id)
+                        .frame(width: cardSize, height: cardSize)
+
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                                   startPoint: .center, endPoint: .bottom)
+
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(playlist.name)
+                                .font(.system(size: 13, weight: .semibold))
+                                .lineLimit(1)
+                            Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(1)
+                        }
+                        // 右下角留出播放钮的位置
+                        Spacer(minLength: 36)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(10)
+                }
+                .frame(width: cardSize, height: cardSize)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // 🔴 v3.1.2：真正的播放钮（叠在导航链接上层，命中优先）
+            Button {
+                Task { await play(playlist) }
+            } label: {
+                ZStack {
+                    Circle().fill(playing ? Color.white : Color.white.opacity(0.26))
+                    if isLoading {
+                        ProgressView().scaleEffect(0.55)
+                    } else {
+                        Image(systemName: playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(playing ? AppStyle.accent : .white)
+                    }
+                }
+                .frame(width: 30, height: 30)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(9)
+            .zIndex(3)
+        }
+        .frame(width: cardSize, height: cardSize)
+    }
+
+    /// 露在卡片右边缘的那半张黑胶（画在卡片下层）
+    private var peekDisc: some View {
+        VinylDisc(size: discSize, isSpinning: false,
+                  coverURL: current?.coverURL,
+                  fallbackKeys: current.map { [$0.id] } ?? [],
+                  seed: current?.name ?? "playlist-peek",
+                  hasShadow: false,
+                  retainPrevious: false)
+            .id(current?.id ?? "playlist-peek")
+            .frame(width: discSize, height: discSize)
+            .offset(x: cardSize - discSize + discPeek)
+            .animation(.spring(response: 0.34, dampingFraction: 0.8), value: current?.id)
+    }
+
+    // MARK: 黑胶列
+
+    private var vinylRow: some View {
+        let step = discSize + 12
+        return GeometryReader { _ in
+            HStack(spacing: 12) {
+                ForEach(queue) { playlist in
+                    VinylDisc(size: discSize, isSpinning: false,
+                              coverURL: playlist.coverURL,
+                              fallbackKeys: [playlist.id],
+                              seed: playlist.name,
+                              hasShadow: false)
+                        .frame(width: discSize, height: discSize)
+                        .contentShape(Circle())
+                        .onTapGesture { absorb(playlist) }
+                }
+            }
+            .padding(.leading, cardSize + discPeek + 8)
+            .frame(height: cardSize, alignment: .center)
+            .offset(x: -CGFloat(min(scrollIndex, max(0, queue.count - 1))) * step + drag)
+            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: scrollIndex)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .updating($drag) { value, state, _ in
+                        state = value.translation.width
+                    }
+                    .onEnded { g in
+                        let dx = g.translation.width
+                        guard abs(dx) > 40, queue.count > 1 else { return }
+                        let steps = max(1, Int((abs(dx) / step).rounded()))
+                        if dx < 0 {
+                            let slot = min(scrollIndex, queue.count - 1)
+                            absorb(queue[slot])
+                            scrollIndex = max(0, min(slot + steps - 1, queue.count - 1))
+                        } else {
+                            scrollIndex = max(0, scrollIndex - steps)
+                        }
+                    }
+            )
+        }
+        .frame(height: cardSize)
+        .clipped()
+    }
+
+    /// 把一张歌单吸进卡位：队列里把它移到队尾（不删除），所以能一直推下去。
+    private func absorb(_ playlist: Playlist) {
+        guard let idx = queue.firstIndex(where: { $0.id == playlist.id }) else { return }
+        queue.remove(at: idx)
+        queue.append(playlist)
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            featureID = playlist.id
+        }
+        scrollIndex = min(scrollIndex, max(0, queue.count - 1))
+        Haptics.soft()
+    }
+
+    // MARK: 播放
+
+    @MainActor private func play(_ playlist: Playlist) async {
+        if store.queueID == playlist.id, !store.queue.isEmpty {
+            if store.isPlaying { store.pause() } else { store.play() }
+            Haptics.soft()
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+        var songs = await songsProvider(playlist)
+        songs = dedupForQueue(songs)
+        if songs.isEmpty {
+            // 兜底：按歌单名搜一遍（接口偶发失败时也不至于点了完全没反应）
+            songs = dedupForQueue((try? await KugouClient.shared.searchSongs(keyword: playlist.name, limit: 50)) ?? [])
+        }
+        guard !songs.isEmpty else {
+            Log.warn("发现页", "歌单「\(playlist.name)」没拉到歌曲，无法播放")
+            return
+        }
+        CoverResolver.shared.bind(from: songs, to: [playlist.id])
+        store.setQueueOrigin(id: playlist.id, title: playlist.name)
+        store.play(songs, startAt: 0)
+        Haptics.soft()
+        Log.info("发现页", "歌单播放「\(playlist.name)」\(songs.count) 首")
+    }
+
+    private func dedupForQueue(_ songs: [Song]) -> [Song] {
+        var seen = Set<String>()
+        var out: [Song] = []
+        for s in songs where seen.insert(s.id).inserted { out.append(s) }
+        return out
+    }
+
+    // MARK: 占位
+
+    private var skeleton: some View {
+        SkeletonShimmer {
+            ZStack(alignment: .topLeading) {
+                HStack(spacing: 12) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        SkeletonBlock(width: discSize, height: discSize, corner: discSize / 2)
+                            .clipShape(Circle())
+                    }
+                }
+                .padding(.leading, cardSize + discPeek + 8)
+                .frame(height: cardSize, alignment: .center)
+
+                ZStack(alignment: .leading) {
+                    SkeletonBlock(width: discSize, height: discSize, corner: discSize / 2)
+                        .clipShape(Circle())
+                        .offset(x: cardSize - discSize + discPeek)
+                    SkeletonBlock(width: cardSize, height: cardSize, corner: 5)
+                }
+                .frame(width: cardSize, height: cardSize, alignment: .leading)
+            }
+            .frame(height: cardSize)
+            .padding(.horizontal, 16)
+        }
+        .frame(height: cardSize)
+        .allowsHitTesting(false)
+    }
+}

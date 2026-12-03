@@ -796,7 +796,10 @@ struct CoverImage: View {
             } else if let fc = fallbackColor {
                 fc
             } else {
-                LinearGradient(colors: [Color(white: 0.97), Color(white: 0.93)],
+                // 🔴 v3.1.2：图还没到位时不再用近乎纯白的底色（用户反馈「推荐页一片白卡片，
+                //    以为图片丢了」）。改成浅蓝灰渐变 + 淡蓝音符，一眼能看出是占位而不是白块。
+                LinearGradient(colors: [Color(red: 0.906, green: 0.922, blue: 0.945),
+                                        Color(red: 0.855, green: 0.880, blue: 0.914)],
                                startPoint: .topLeading,
                                endPoint: .bottomTrailing)
             }
@@ -817,7 +820,7 @@ struct CoverImage: View {
                 // 不再叠一个巨大的白色音符 —— 那个组合就是用户说的「黑色图片」。
                 Image(systemName: "music.note")
                     .font(.system(size: min(w, h) * 0.32, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(AppStyle.accent.opacity(0.30))
                     .frame(width: w, height: h)
             }
         }
