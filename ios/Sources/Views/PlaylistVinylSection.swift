@@ -171,20 +171,20 @@ struct PlaylistVinylSection: View {
                     Task { await play(playlist) }
                 }
             } label: {
-                // 🔴 v3.1.10：去掉暂停图标。播放中显示白色均衡器动态条（与顶部大卡同款，相位错开持续跳动），
-                //    暂停时仍是白色半透明圆 + 白色播放三角。
-                ZStack {
-                    Circle().fill(Color.white.opacity(0.24))
-                    if playing {
-                        EqualizerBars(isPlaying: true, color: .white, barWidth: 2, maxHeight: 13)
-                    } else {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
+                // 🔴 v3.1.11：与顶部大卡完全同款 —— 播放中是**裸露的白色均衡器动态条**（不带任何圆圈底），
+                //    暂停时是白色实心圆 + 黑色播放三角。之前套了一层半透明白圆，看着像卡住的按钮。
+                if playing {
+                    EqualizerBars(isPlaying: true, color: .white, barWidth: 2, maxHeight: 13)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.black.opacity(0.75))
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(Color.white.opacity(0.92)))
+                        .contentShape(Circle())
                 }
-                .frame(width: 28, height: 28)
-                .contentShape(Circle())
             }
             .buttonStyle(PlayPulseButtonStyle())
             .padding(9)

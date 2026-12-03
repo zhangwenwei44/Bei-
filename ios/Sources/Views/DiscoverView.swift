@@ -1292,18 +1292,17 @@ struct DiscoverView: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    // 🔴 v3.1.10：去掉暂停图标，播放中显示均衡器动态条。
-                    ZStack {
-                        Circle().fill(.white.opacity(0.24))
-                        if playing {
-                            EqualizerBars(isPlaying: true, color: .white, barWidth: 2, maxHeight: 13)
-                        } else {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
+                    // 🔴 v3.1.11：与顶部大卡同款 —— 播放中裸露均衡器动态条（无圆圈），暂停时白色圆 + 黑色三角。
+                    if playing {
+                        EqualizerBars(isPlaying: true, color: .white, barWidth: 2, maxHeight: 13)
+                            .frame(width: 28, height: 28)
+                    } else {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.black.opacity(0.75))
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(Color.white.opacity(0.92)))
                     }
-                    .frame(width: 28, height: 28)
                 }
                 .foregroundStyle(.white)
                 .padding(10)
