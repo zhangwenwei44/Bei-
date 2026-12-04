@@ -1013,8 +1013,8 @@ struct DiscoverView: View {
             peopleAlsoLikeSection
             similarLikeSection
             // 🔴 v3.1.1：热门歌手（横向头像排）上移到「歌单推荐」板块上方。
+            // 🔴 v3.1.15：用户要求「热门歌手专辑上面的歌单推荐板块移除」，整块下线。
             artistStripSection
-            userPlaylistSection
             artistAlbumSection
             rankRecommendSection
         })
@@ -1075,20 +1075,8 @@ struct DiscoverView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: 🔴 v2.9.7 歌单推荐（原「推荐用户的歌单」，v3.1.2 换成黑胶轮播版式）
-
-    /// 「歌单推荐」：酷狗歌单广场里用户创建的歌单。
-    /// 🔴 v3.1.2：抽成 PlaylistVinylSection —— 与「热门歌手专辑」同一套黑胶版式，
-    ///    卡位播放钮可直接整张歌单入队播放，唱片能一张接一张推进卡位。
-    private var userPlaylistSection: some View {
-        PlaylistVinylSection(
-            title: "歌单推荐",
-            playlists: Array(recommendedPlaylists.prefix(12)),
-            onMore: { withAnimation(.easeInOut(duration: 0.2)) { selectedTab = .playlists } },
-            detail: { playlist in AnyView(PlaylistDetailView(playlist: playlist)) },
-            songsProvider: { playlist in await self.fetchPlazaPlaylistSongs(playlist) }
-        )
-    }
+    // MARK: 🔴 v3.1.15 「歌单推荐」板块已按用户要求从推荐页下线
+    //     （版式组件 PlaylistVinylSection 仍被「我的私藏歌单」与「热门歌手专辑」使用）。
 
     /// 歌单广场歌单的取歌：榜单走 rankSongs，普通歌单走 specialSongs，其它按名字搜兜底。
     private func fetchPlazaPlaylistSongs(_ playlist: Playlist) async -> [Song] {

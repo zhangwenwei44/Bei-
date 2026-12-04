@@ -1181,7 +1181,8 @@ enum CoverLoader {
             return cached
         }
         // 🔴 v3.1.6：内存没有就翻磁盘（App 重启 / 内存被挤掉后仍然秒出图，不再重新联网）。
-        if let disk = CoverDiskCache.image(for: target, maxPixel: maxPixelSize) {
+        // 🔴 v3.1.15：磁盘读盘与解码一律放后台，避免占着主线程让推荐页滚动掉帧。
+        if let disk = await CoverDiskCache.imageAsync(for: target, maxPixel: maxPixelSize) {
             if useCache { CoverCache.shared.store(disk, for: target) }
             return disk
         }
@@ -1197,6 +1198,19 @@ enum CoverLoader {
         return nil
     }
 
+    /// 🔴 v3.1.15：JPEG 解码（ImageIO 缩略图）也搬到后台并发队列 —— 之前它跟着
+    ///    `.task` 的主 actor 继承在主线程跑，一次进页面十几张图连续解码就是卡顿主因之一。
+    private static let decodeQueue = DispatchQueue(label: "aurora.cover.decode",
+                                                   qos: .userInitiated, attributes: .concurrent)
+
+    static func decodeOffMain(_ data: Data, maxPixelSize: CGFloat) async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            decodeQueue.async {
+                continuation.resume(returning: CoverImage.decodeImageData(data, maxPixelSize: maxPixelSize))
+            }
+        }
+    }
+
     /// 单 URL 下载：内部 request 逻辑抽取复用。
     private static func downloadSingle(_ target: URL, maxPixelSize: CGFloat) async -> UIImage? {
         var request = URLRequest(url: target)
@@ -1210,7 +1224,7 @@ enum CoverLoader {
                 Log.error("封面", "加载失败 HTTP \(code) / \(data.count) 字节 <- \(target.absoluteString)")
                 return nil
             }
-            guard let loaded = CoverImage.decodeImageData(data, maxPixelSize: maxPixelSize) else {
+            guard let loaded = await CoverLoader.decodeOffMain(data, maxPixelSize: maxPixelSize) else {
                 return nil
             }
             CoverCache.shared.store(loaded, for: target)
@@ -1261,10 +1275,22 @@ enum CoverDiskCache {
         return CoverImage.decodeImageData(data, maxPixelSize: maxPixel)
     }
 
+    /// 🔴 v3.1.15：磁盘读图 + 解码搬到后台串行队列。
+    ///    之前 ScrollView 里每个 CoverImage 的 `.task` 都在主线程直接 `Data(contentsOf:)`
+    ///    + JPEG 解码，一次进推荐页十几张图排队在主线程上跑，滚动就掉帧（用户说的「好卡」）。
+    static func imageAsync(for url: URL, maxPixel: CGFloat) async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: image(for: url, maxPixel: maxPixel))
+            }
+        }
+    }
+
     static func store(_ image: UIImage, for url: URL, maxPixel: CGFloat) {
-        guard let file = fileURL(url, maxPixel),
-              let data = image.jpegData(compressionQuality: 0.72) else { return }
+        guard let file = fileURL(url, maxPixel) else { return }
+        // 🔴 v3.1.15：jpegData 压缩也是重活，从主线程挪进队列里做。
         queue.async {
+            guard let data = image.jpegData(compressionQuality: 0.72) else { return }
             try? data.write(to: file, options: .atomic)
             prune()
         }
