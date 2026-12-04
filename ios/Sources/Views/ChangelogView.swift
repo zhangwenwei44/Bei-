@@ -132,6 +132,9 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(version: "3.1.18", date: "2026-12-04", items: [
+            "私藏歌单卡片：当前歌曲那行去掉「♪」，改成「歌曲名 · 歌手名」",
+        ]),
         Entry(version: "3.1.17", date: "2026-12-04", items: [
             "修「点私藏歌单的播放键却推开了歌单详情」：播放钮改成叠在卡片链接之上的独立层，44pt 点击区稳定命中",
         ]),

@@ -223,8 +223,10 @@ struct PlaylistVinylSection: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
+                    // 🔴 v3.1.18：去掉行首的「♪」，歌曲名后面接歌手名（「歌曲 · 歌手」）。
                     if isThis, let cur = store.current {
-                        MarqueeText(text: "♪ \(cur.title)", size: 10.5, weight: .regular,
+                        MarqueeText(text: cur.artist.isEmpty ? cur.title : "\(cur.title) · \(cur.artist)",
+                                    size: 10.5, weight: .regular,
                                     color: .white.opacity(0.9))
                     }
                 }
