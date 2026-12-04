@@ -1734,6 +1734,24 @@ struct KugouPlaylistDetail: View {
         return added + input
     }
 
+    /// 🔴 v3.1.20：云歌单接口拿不到歌（收藏歌单）时的公开兜底 —— 按歌单名搜索，
+    ///    取同名公开歌单的 specialid，再走 special 接口取整张歌单。
+    private static func publicFallbackSongs(name: String) async -> [Song] {
+        let keyword = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return [] }
+        let result = await KugouClient.shared.searchPlaylists(keyword: keyword, page: 1)
+        guard let hit = result.playlists.first(where: { $0.name == keyword }) ?? result.playlists.first,
+              hit.id.hasPrefix("kg-special:")
+        else {
+            Log.warn("歌单", "公开兜底没找到同名歌单：\(keyword)")
+            return []
+        }
+        let sid = String(hit.id.dropFirst("kg-special:".count))
+        let songs = (try? await KugouClient.shared.specialSongs(specialID: sid, limit: 500)) ?? []
+        Log.info("歌单", "「\(keyword)」走公开兜底 specialid=\(sid) 拿到 \(songs.count) 首")
+        return songs
+    }
+
     /// 🔴 2026-11-26(三)：给「自建歌单」列表行封面用的**权威首曲**。
     ///    和详情页 displaySongs 走完全相同的补齐逻辑（本地收藏置顶 + pinned + 排除取消项），
     ///    保证「列表缩略图 == 详情页第一行封面」，且收藏后不进详情页也能立刻拿到新首曲。
@@ -1784,16 +1802,23 @@ struct KugouPlaylistDetail: View {
             let ordered = Self.mergingLocalFavorites(
                 Self.mergingPinnedFavorite(KugouRecentAdditions.shared.ordered(merged, forListID: listid), listid: listid),
                 name: name)
-            songs = ordered
+            // 🔴 v3.1.20：收藏过来的歌单常常在云歌单接口里返回 0 首（listid 是
+            //    「收藏记录」的 id，不是可读的公开歌单 id）。这里按歌单名去公开搜索兜底，
+            //    找到同名公开歌单后走 special 接口取歌，避免详情页一直「歌单是空的」。
+            var finalOrdered = ordered
+            if finalOrdered.isEmpty {
+                finalOrdered = await Self.publicFallbackSongs(name: name)
+            }
+            songs = finalOrdered
             listVersion += 1
-            Self.detailCache[listid] = ordered
+            Self.detailCache[listid] = finalOrdered
             Self.cacheTime[listid] = Date()
             // 🔴 2026-11-25：云端完整解析结果是权威数据，先沉淀进档案再并入收藏，
             //    这样「取消收藏 → 再收藏」时能从档案拿回正确歌名。
-            LibraryStore.shared.learnSongs(ordered)
+            LibraryStore.shared.learnSongs(finalOrdered)
             // 🔴 2026-11-15：默认收藏是云端收藏歌单，歌曲并入本地收藏，红心才会同步变红。
             await MainActor.run {
-                Self.syncDefaultFavorites(ordered, name: name)
+                Self.syncDefaultFavorites(finalOrdered, name: name)
             }
             // 🔴 2026-11-23(三)卡顿根因修复：onBatch 每批（6 首）都触发，570 首 ≈ 95 批，
             //    enrichSongArtists + enrichSongCovers 两路叠加 ≈ 190 次。旧代码每批都在主线程
@@ -1802,9 +1827,9 @@ struct KugouPlaylistDetail: View {
             //    正解：把**所有昂贵计算**（排序/过滤/校准/写缓存/上屏）统一放进节流门闩，
             //    1.2s 最多做一次；补齐结束后的 final 再强制写一次全量，结果不丢。
             // ⚠️ 快照必须再过一次 ordered()，否则会把「刚加入的歌置顶」冲掉。
-            Task { [merged] in
+            Task { [finalOrdered] in
                 let throttle = BatchThrottle()
-                let final = await KugouClient.shared.enrichPlaylistSongs(merged) { snapshot in
+                let final = await KugouClient.shared.enrichPlaylistSongs(finalOrdered) { snapshot in
                     // 先过门闩：没到时间就整批跳过，不做任何排序/写缓存（这是卡顿的关键）。
                     guard throttle.shouldFlush(interval: 1.2) else { return }
                     let snapped = Self.mergingLocalFavorites(

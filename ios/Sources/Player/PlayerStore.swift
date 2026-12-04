@@ -1534,10 +1534,16 @@ final class PlayerStore: ObservableObject {
         //    后面的 setActive 也被跳过，会话停在未激活 → 蓝牙无声。这里拆开：
         //    分类失败不再阻断激活，并把当前类别/输出打出来便于定位。
         do {
-            try session.setCategory(.playback, mode: .default, options: [])
+            // 🔴 v3.1.20：设置页「与其他音频同时播放」开关（默认关闭）。
+            //    开启后用 mixWithOthers，本 App 的音量走 player.volume，互不干扰。
+            let mix = UserDefaults.standard.bool(forKey: "aurora.mixWithOthers")
+            try session.setCategory(.playback, mode: .default,
+                                    options: mix ? [.mixWithOthers] : [])
         } catch {
             Log.error("播放", "setCategory 失败：\(error.localizedDescription)，当前类别=\(session.category.rawValue)")
         }
+        // 单独的音量（0~1），与系统音量相加生效。
+        player.volume = Self.outputVolumeFromDefaults()
         do {
             try session.setActive(true, options: [])
             let route = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
@@ -1545,6 +1551,23 @@ final class PlayerStore: ObservableObject {
         } catch {
             Log.error("播放", "setActive 失败：\(error.localizedDescription)")
         }
+    }
+
+    /// 🔴 v3.1.20：单独调节音量（设置页滑块 / 混音模式用），持久化在 UserDefaults。
+    static func outputVolumeFromDefaults() -> Float {
+        guard let v = UserDefaults.standard.object(forKey: "aurora.playerVolume") as? Double else { return 1 }
+        return Float(max(0, min(1, v)))
+    }
+
+    /// 设置页改音量/混音开关后调用：立即生效，不用等下一次播放。
+    func applyAudioOutputSettings() {
+        configureAudioSession()
+    }
+
+    func setOutputVolume(_ volume: Double) {
+        let clamped = max(0, min(1, volume))
+        UserDefaults.standard.set(clamped, forKey: "aurora.playerVolume")
+        player.volume = Float(clamped)
     }
 
     private func installNotifications() {

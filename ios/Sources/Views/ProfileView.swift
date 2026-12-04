@@ -19,6 +19,12 @@ struct ProfileView: View {
     @ObservedObject private var cacheManager = CacheManager.shared
     /// 自动预缓存下一首 —— 用户手动开关，优先级高于网络判断（默认开启）。
     @AppStorage("aurora.autoPrecache") private var autoPrecacheEnabled: Bool = true
+    /// 🔴 v3.1.20：与其他 App 音频同时播放（默认关闭）+ 本 App 单独音量。
+    @AppStorage("aurora.mixWithOthers") private var mixWithOthers: Bool = false
+    @AppStorage("aurora.playerVolume") private var playerVolume: Double = 1.0
+    /// 🔴 v3.1.20：断开酷狗账号要二次确认 —— 之前「断开」是个裸文字按钮，
+    ///    手指扫过卡片右侧就掉登录态，用户体感「点一下就退出了」。
+    @State private var showKugouLogoutConfirm = false
     /// 🔴 v2.6.2：歌词页歌手写真背景开关（歌词页背景默认用当前歌手的写真）
     @AppStorage("aurora.lyricsArtistPhoto") private var lyricsArtistPhoto: Bool = true
     /// 🔴 2026-11-20：下载歌曲（我的音乐）是否按字母（拼音首字母）排序；
@@ -86,9 +92,21 @@ struct ProfileView: View {
                             }
                         }
                         Spacer()
-                        Button { kugouAuth.logout() } label: {
-                            Text("断开").font(.system(size: 13))
+                        // 🔴 v3.1.20：断开入口改成浅底胶囊按钮 + 二次确认；
+                        //    卡片本身不再承担任何点击（不会扫一下就退账号）。
+                        Button {
+                            showKugouLogoutConfirm = true
+                        } label: {
+                            Text("断开")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(AppStyle.tertiaryText)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(AppStyle.surface, in: Capsule())
+                                .contentShape(Capsule())
                         }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("断开酷狗账号")
                     }
                 } else {
                     Button {
@@ -429,6 +447,50 @@ struct ProfileView: View {
                     .tint(AppStyle.accent)
                 }
 
+                // 🔴 v3.1.20：与其他 App 音频同时播放（默认关闭），开启后可单独调本 App 音量。
+                Toggle(isOn: Binding(
+                    get: { mixWithOthers },
+                    set: { on in
+                        mixWithOthers = on
+                        store.applyAudioOutputSettings()
+                    }
+                )) {
+                    Label {
+                        Text("与其他音频同时播放")
+                    } icon: {
+                        Image(systemName: "speaker.wave.2")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(AppStyle.secondaryText)
+                    }
+                }
+                .tint(AppStyle.accent)
+
+                if mixWithOthers {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Label {
+                                Text("本 App 音量")
+                            } icon: {
+                                Image(systemName: "speaker.wave.1")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(AppStyle.secondaryText)
+                            }
+                            Spacer()
+                            Text("\(Int(playerVolume * 100))%")
+                                .font(.system(size: 13))
+                                .foregroundStyle(AppStyle.tertiaryText)
+                        }
+                        Slider(value: Binding(
+                            get: { playerVolume },
+                            set: { v in
+                                playerVolume = v
+                                store.setOutputVolume(v)
+                            }
+                        ), in: 0...1)
+                        .tint(AppStyle.accent)
+                    }
+                }
+
                 // 🔴 v3.0.14：缓存管理 —— 分类查看下载/图片/播放/其他缓存大小并逐项清理。
                 NavigationLink {
                     CacheSettingsView()
@@ -611,6 +673,13 @@ struct ProfileView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(importNotice ?? "")
+        }
+        // 🔴 v3.1.20：断开酷狗账号二次确认。
+        .alert("断开酷狗账号？", isPresented: $showKugouLogoutConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("断开", role: .destructive) { kugouAuth.logout() }
+        } message: {
+            Text("断开后需要重新扫码登录才能同步云端歌单，本地已下载和收藏的歌曲不受影响。")
         }
         .task {
             cacheManager.refresh()
