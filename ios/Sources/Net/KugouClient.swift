@@ -3139,6 +3139,11 @@ final class KugouClient {
 
         var allItems: [[String: Any]] = []
         var page = 1
+        // 🔴 v3.1.19：收藏歌单（get_all_list 里 type=1 的那批）用 type=0 拉文件时
+        //    服务端会当成本人自建歌单，返回 0 首 → 详情页「歌单是空的」。
+        //    这里首轮 type=0，空页就自动换 type=1 再拉一次。
+        var listType = 0
+        var triedCollectType = false
         let pageSize = firstPageOnly ? 10 : 200
         let maxPage = firstPageOnly ? 1 : 50
         // 🔴 lastOnly：只为拿「倒序第一首」= 服务端最后一首。翻页到底，但每页覆盖前一批，
@@ -3174,7 +3179,7 @@ final class KugouClient {
                 "show_relate_goods": 0,
                 "allplatform": 1,
                 "show_cover": 1,
-                "type": 0,
+                "type": listType,
                 "userid": Int(userId) ?? 0,
                 "token": token,
             ]
@@ -3235,7 +3240,14 @@ final class KugouClient {
             if items.isEmpty && page == 1 {
                 let topKeys = json.keys.sorted().joined(separator: ",")
                 let dataKeys = (json["data"] as? [String: Any])?.keys.sorted().joined(separator: ",") ?? "?"
-                Log.info("酷狗", "🔴 歌单详情解析为空：listid=\(listid) 顶层 keys=[\(topKeys)] data keys=[\(dataKeys)]")
+                Log.info("酷狗", "🔴 歌单详情解析为空：listid=\(listid) type=\(listType) 顶层 keys=[\(topKeys)] data keys=[\(dataKeys)]")
+                // 自建歌单口径空了 → 换成收藏歌单口径（type=1）重试一次。
+                if listType == 0 && !triedCollectType {
+                    triedCollectType = true
+                    listType = 1
+                    Log.info("酷狗", "歌单 \(listid) type=0 拿不到歌，改用收藏歌单口径 type=1 重试")
+                    continue
+                }
             }
 
             if keepLastPageOnly {
@@ -3411,6 +3423,14 @@ final class KugouClient {
         }
         Log.info("酷狗", "歌单 \(listid) 解析出 \(songs.count) 首歌")
 
+        // 🔴 v3.1.19：两种口径都空时，再试公开歌单接口（部分收藏歌单的 listid
+        //    恰好就是公开 specialid）。命中就直接返回，避免详情页白屏。
+        if songs.isEmpty, !lastOnly, !firstPageOnly {
+            if let pub = try? await specialSongs(specialID: listid), !pub.isEmpty {
+                Log.info("酷狗", "歌单 \(listid) 走公开 special 接口兜底成功：\(pub.count) 首")
+                return pub
+            }
+        }
         // 🔴 v2.8.1：不再在这里同步补齐歌手/封面 —— 那要按 hash/albumID 逐个反查
         // （几十~上百个网络往返，受 httpMaximumConnectionsPerHost=5 限制更慢），
         // 会卡住详情页首屏。改由调用方先拿这份解析结果秒开列表，再在后台调

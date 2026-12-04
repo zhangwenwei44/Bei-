@@ -132,6 +132,9 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(version: "3.1.19", date: "2026-12-04", items: [
+            "修「收藏的歌单点进去是空的」：收藏歌单改用 type=1 口径拉歌曲，失败再试公开歌单接口兜底",
+        ]),
         Entry(version: "3.1.18", date: "2026-12-04", items: [
             "私藏歌单卡片：当前歌曲那行去掉「♪」，改成「歌曲名 · 歌手名」",
         ]),
