@@ -19,11 +19,15 @@ final class LibraryStore: ObservableObject {
     static let shared = LibraryStore()
 
     @Published private(set) var favorites: [Song] = [] {
-        didSet { favoriteIDs = Set(favorites.map(\.id)) }
+        didSet { reindexFavorites() }
     }
     /// 🔴 2026-11-15：收藏判定改成 O(1)。默认收藏歌单 569 首全部并入本地后，
     ///    每行 SongRow 再做 `favorites.contains { }` 就是 569×569 次线性扫描（上滑掉帧）。
     private var favoriteIDs: Set<String> = []
+    /// 🔴 v3.2.2：`歌名|歌手` 也是 O(1)。大歌单每次后台补齐都要过滤几百首，
+    ///    旧 `favorites.contains { 歌名+歌手 }` 又是 O(n×m)，500 首的歌单一次几十万次比较。
+    private var favoriteByID: [String: Song] = [:]
+    private var favoriteByPair: [String: Song] = [:]
     /// 🔴 2026-11-15：用户主动取消收藏的歌。云端「默认收藏」里可能仍有它们，
     ///    每次同步时不能又加回来，否则红心「取消不掉」。按账号持久化，集合很小。
     private var excludedFavoriteIDs: Set<String> = []
@@ -212,6 +216,27 @@ final class LibraryStore: ObservableObject {
 
     // MARK: 收藏
 
+    /// 重建收藏的 O(1) 索引（收藏数组每次变化才跑一次，几百首代价可忽略）。
+    private func reindexFavorites() {
+        var byID: [String: Song] = [:]
+        var byPair: [String: Song] = [:]
+        byID.reserveCapacity(favorites.count)
+        byPair.reserveCapacity(favorites.count)
+        for f in favorites {
+            if byID[f.id] == nil { byID[f.id] = f }
+            let title = f.cleanTitle
+            if !title.isEmpty { byPair["\(title)|\(f.artist)"] = f }
+        }
+        favoriteIDs = Set(byID.keys)
+        favoriteByID = byID
+        favoriteByPair = byPair
+    }
+
+    /// 只读快照：歌单页批量过滤时用它做 O(1) 校准，不要在此之上修改。
+    var favoriteIndex: (byID: [String: Song], byPair: [String: Song]) {
+        (favoriteByID, favoriteByPair)
+    }
+
     func isFavorite(_ song: Song) -> Bool {
         // didSet 未覆盖到的老路径（例如直接改持久化后 reload 前）兜底重建一次。
         if favoriteIDs.isEmpty, !favorites.isEmpty {
@@ -234,12 +259,11 @@ final class LibraryStore: ObservableObject {
     ///    就绝不能被当成「已取消」。按 id 或「歌名+歌手」双判据命中 favorites 即返回 false。
     ///    这样无论实例 id 怎么变，重新收藏后所有页面立刻一致显示，无需重进。
     func isExcludedFavorite(_ song: Song) -> Bool {
+        if favoriteIDs.isEmpty, !favorites.isEmpty { reindexFavorites() }
         // 优先：当前仍在收藏表里 → 一定不是「已取消」（同名不同 id 变体也算）。
-        if isFavorite(song) { return false }
-        if favorites.contains(where: { $0.id == song.id ||
-            (!song.cleanTitle.isEmpty && $0.cleanTitle == song.cleanTitle && $0.artist == song.artist) }) {
-            return false
-        }
+        if favoriteIDs.contains(song.id) { return false }
+        if !song.cleanTitle.isEmpty,
+           favoriteByPair["\(song.cleanTitle)|\(song.artist)"] != nil { return false }
         return excludedFavoriteIDs.contains(song.id)
     }
 
@@ -247,9 +271,9 @@ final class LibraryStore: ObservableObject {
     ///    收藏时存进 favorites 的 Song 带权威 title/artist；云端歌单裸解析的 title 常为空/错，
     ///    歌单页用它顶掉裸数据，保证「取消再收藏后歌名正常」不依赖详情页接收器是否活着。
     func fullFavoriteMatch(for song: Song) -> Song? {
-        if let exact = favorites.first(where: { $0.id == song.id }) { return exact }
+        if let exact = favoriteByID[song.id] { return exact }
         guard !song.cleanTitle.isEmpty else { return nil }
-        return favorites.first { $0.cleanTitle == song.cleanTitle && $0.artist == song.artist }
+        return favoriteByPair["\(song.cleanTitle)|\(song.artist)"]
     }
 
     /// 把这首歌所有「已知 id 变体」记进排除集合：当前 id + songCache 里歌名/歌手相同的其它 id。
@@ -480,7 +504,26 @@ final class LibraryStore: ObservableObject {
             songCache[song.id] = song
             changed = true
         }
-        if changed { persist(songCache, key: key("songTable")) }
+        if changed { scheduleSongCachePersist() }
+    }
+
+    /// 🔴 v3.2.2：歌曲表落盘改成「合并 + 后台编码」。
+    ///    大歌单后台补齐时每批都会新增完整实例，旧代码每次都把几千首的字典在主线程
+    ///    JSON 编码 + 写 UserDefaults，滚动直接被卡住。现在 1.2s 内只写一次，编码在后台。
+    private var songCachePersistWork: DispatchWorkItem?
+
+    private func scheduleSongCachePersist() {
+        songCachePersistWork?.cancel()
+        let snapshot = songCache
+        let storageKey = key("songTable")
+        let work = DispatchWorkItem {
+            DispatchQueue.global(qos: .utility).async {
+                guard let data = try? JSONEncoder().encode(snapshot) else { return }
+                UserDefaults.standard.set(data, forKey: storageKey)
+            }
+        }
+        songCachePersistWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
     }
 
     /// 详情页拿到云端完整解析 / enrich 结果后，把干净实例沉淀进档案。

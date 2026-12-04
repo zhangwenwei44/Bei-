@@ -1655,14 +1655,10 @@ struct KugouPlaylistDetail: View {
         //    云端歌单裸解析常把 title 写成歌手名或留空；只要这首歌仍在收藏表里，
         //    就用收藏时存入的完整实例顶掉它。这样即使详情页接收器没触发（跨页面取消再收藏），
         //    重进页面 / 后台快照也能显示正确歌名，不依赖 pin 表。
-        //    ⚠️ 一次性建索引字典（id + 歌名|歌手），避免每首线性遍历 favorites 变成 O(n×m)
-        //       在 onBatch 里再次制造卡顿。
-        var favByKey: [String: Song] = [:]
-        var favByName: [String: Song] = [:]
-        for f in lib.favorites {
-            favByKey[f.id] = f
-            if !f.cleanTitle.isEmpty { favByName["\(f.cleanTitle)|\(f.artist)"] = f }
-        }
+        //    ⚠️ v3.2.2：直接复用 LibraryStore 里维护好的收藏索引（id + 歌名|歌手），
+        //       不再每次 onBatch 都重建两份全量字典（几百首 × 每秒一次也是白烧主线程）。
+        let favByKey = lib.favoriteIndex.byID
+        let favByName = lib.favoriteIndex.byPair
         var out = input
         for idx in out.indices {
             let full = favByKey[out[idx].id] ??
@@ -1829,17 +1825,24 @@ struct KugouPlaylistDetail: View {
             // ⚠️ 快照必须再过一次 ordered()，否则会把「刚加入的歌置顶」冲掉。
             Task { [finalOrdered] in
                 let throttle = BatchThrottle()
+                // 🔴 v3.2.2：批次上屏去重 —— 快照没实质变化就整批丢掉，
+                //    别让 500 首的歌单每秒都重建一遍列表（这是大歌单卡顿的主因之一）。
+                let gate = PlaylistBatchGate()
                 let final = await KugouClient.shared.enrichPlaylistSongs(finalOrdered) { snapshot in
                     // 先过门闩：没到时间就整批跳过，不做任何排序/写缓存（这是卡顿的关键）。
-                    guard throttle.shouldFlush(interval: 1.2) else { return }
+                    guard throttle.shouldFlush(interval: 2.0) else { return }
                     let snapped = Self.mergingLocalFavorites(
                         Self.mergingPinnedFavorite(
                             withoutExcludedFavorites(KugouRecentAdditions.shared.ordered(snapshot, forListID: listid)),
                             listid: listid),
                         name: name)
+                    guard gate.shouldApply(snapped) else { return }
                     Self.detailCache[listid] = snapped
+                    // 🔴 v3.2.2：排序缓存指纹只看「首尾 id + 数量」，补齐只改字段不改顺序 →
+                    //    不失效的话 `displayRows` 会一直返回旧数组，补到的歌手/封面根本不上屏。
+                    PlaylistSortMemo.shared.invalidate(sortListKey)
                     songs = snapped
-                    listVersion += 1
+                    if gate.orderChanged(snapped) { listVersion += 1 }
                 }
                 let finalOrdered = Self.mergingLocalFavorites(
                     Self.mergingPinnedFavorite(
@@ -2044,6 +2047,32 @@ extension Notification.Name {
     /// 🔴 2026-11-22(五)：任意页面收藏状态变化（增/删），object = song.id。
     ///    PlayerStore 收到后刷新当前歌的 isLiked，解决「收藏列表取消了、播放页/迷你条红心还亮」。
     static let auroraFavoriteDidChange = Notification.Name("aurora.favoriteDidChange")
+}
+
+// MARK: - 大歌单后台补齐的上屏门闩
+
+/// 🔴 v3.2.2：酷狗大歌单（几百首）后台补齐时，`onBatch` 每 6 首回调一次。
+/// 旧代码每批都把整份数组写回 `songs` + `listVersion += 1`：
+/// 500 首 ≈ 80 批，等于每秒把整张列表连同可见行重建一遍 → 滑动明显卡顿。
+/// 这里记录上一次真正上屏的快照，内容没变就跳过；顺序变了才让行 token 失效。
+final class PlaylistBatchGate: @unchecked Sendable {
+    private var last: [Song] = []
+    private var lastOrderKey = ""
+
+    /// 与上次上屏内容完全一致 → 不必再刷 UI。
+    func shouldApply(_ songs: [Song]) -> Bool {
+        guard songs != last else { return false }
+        last = songs
+        return true
+    }
+
+    /// 行顺序（首尾 / 数量）变了才需要重建行的闭包。
+    func orderChanged(_ songs: [Song]) -> Bool {
+        let key = "\(songs.count)|\(songs.first?.id ?? "-")|\(songs.last?.id ?? "-")"
+        guard key != lastOrderKey else { return false }
+        lastOrderKey = key
+        return true
+    }
 }
 
 /// 🔴 2026-11-25：歌单列表行封面 —— 显示「**倒序列表第一首**」的专辑图。
