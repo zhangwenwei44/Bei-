@@ -733,6 +733,9 @@ struct CoverImage: View {
     /// 🔴 v3.0.45：换歌/换 URL 时即使新图未命中缓存也保留上一张，避免中间闪一下白底。
     /// 仅榜单大卡等「同一位置换歌」处开启；默认 false，列表/头像行为不变。
     var retainPreviousOnUpdate: Bool = false
+    /// 🔴 v3.2.1：暂时还拿不到任何地址（首曲还在解析）时，不要急着上「蓝色唱片」兜底图。
+    ///    否则列表行会先闪一张蓝色音符图，等真封面到了再换掉。默认 false，其它调用点不变。
+    var suppressOfflineFallback: Bool = false
 
     @State private var image: UIImage?
     @State private var resolved: URL?
@@ -922,6 +925,8 @@ struct CoverImage: View {
     ///    沉浸式大图传了 fallbackColor（深色/透明），保持原逻辑不被兜底图覆盖。
     private func installFallbackIfNeeded() {
         guard !Task.isCancelled, image == nil, fallbackColor == nil else { return }
+        // 🔴 v3.2.1：调用方明确说「还在解析、先别上兜底图」时，保持流光占位即可。
+        guard !suppressOfflineFallback else { return }
         image = LocalArtwork.fallbackImage()
     }
 

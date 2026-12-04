@@ -2070,6 +2070,12 @@ private struct PlaylistFirstCover: View {
     private static var infoCache: [String: CoverInfo] = [:]
     private static var checked: Set<String> = []
     private static let lock = NSLock()
+    /// 🔴 v3.2.1：首曲封面信息落盘。之前只有内存缓存，每次冷启动列表行都要
+    ///    先过一遍蓝色兜底图、再联网解析出首曲 → 用户说的「每次都过一遍这张图」。
+    ///    现在把 songID / 兜底键 / 直连地址持久化，启动时直接拿上次的结果出图。
+    private static let persistKey = "aurora.playlistFirstCoverCache"
+    private static var persisted: [String: CoverInfo] = loadPersisted()
+    private static let persistQueue = DispatchQueue(label: "aurora.playlist.cover.cache", qos: .utility)
 
     @State private var info = CoverInfo()
     @State private var loaded = false
@@ -2104,7 +2110,11 @@ private struct PlaylistFirstCover: View {
     var body: some View {
         CoverImage(url: resolvedURL,
                    fallbackKeys: effectiveFallbackKeys,
-                   seed: playlist.name, size: 54, corner: 5)
+                   seed: playlist.name, size: 54, corner: 5,
+                   // 🔴 v3.2.1：首曲信息还没解析出来时不要先上蓝色兜底图（那就是用户
+                   //    说的「每次启动都过一遍这张图」）。有落盘缓存时 resolvedURL 已就位，
+                   //    图会直接从磁盘缓存出，占位只会是一瞬。
+                   suppressOfflineFallback: !loaded && Self.cached(playlist.id) == nil)
             .task(id: taskID) {
                 // 🔴 2026-11-26(三)：「默认收藏」以本地收藏表为权威首曲 —— 和详情页
                 //    displaySongs 同一套补齐逻辑（新收藏置顶 + 排除取消项），所以用户在
@@ -2182,9 +2192,45 @@ private struct PlaylistFirstCover: View {
             }
     }
 
+    private static func loadPersisted() -> [String: CoverInfo] {
+        guard let raw = UserDefaults.standard.dictionary(forKey: persistKey) else { return [:] }
+        var out: [String: CoverInfo] = [:]
+        for (id, value) in raw {
+            guard let dict = value as? [String: Any] else { continue }
+            var info = CoverInfo()
+            info.songID = dict["songID"] as? String ?? ""
+            info.keys = dict["keys"] as? [String] ?? []
+            if let s = dict["art"] as? String, !s.isEmpty { info.art = URL(string: s) }
+            guard !info.keys.isEmpty || info.art != nil else { continue }
+            out[id] = info
+        }
+        return out
+    }
+
+    private static func persist(_ id: String, info: CoverInfo?) {
+        persistQueue.async {
+            lock.lock()
+            if let info { persisted[id] = info } else { persisted[id] = nil }
+            let snapshot: [String: Any] = persisted.mapValues { item in
+                ["songID": item.songID,
+                 "keys": item.keys,
+                 "art": item.art?.absoluteString ?? ""] as [String: Any]
+            }
+            lock.unlock()
+            UserDefaults.standard.set(snapshot, forKey: persistKey)
+        }
+    }
+
     private static func cached(_ id: String) -> CoverInfo? {
         lock.lock(); defer { lock.unlock() }
-        return infoCache[id]
+        if let hit = infoCache[id] { return hit }
+        // 冷启动：内存空，直接拿上次落盘的结果 —— 首帧就能出真封面。
+        if let saved = persisted[id] {
+            infoCache[id] = saved
+            checked.insert(id)
+            return saved
+        }
+        return nil
     }
     private static func isChecked(_ id: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
@@ -2195,13 +2241,18 @@ private struct PlaylistFirstCover: View {
         checked.insert(id)
     }
     private static func store(_ id: String, info: CoverInfo) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         infoCache[id] = info
+        checked.insert(id)
+        lock.unlock()
+        persist(id, info: info)
     }
     /// 🔴 2026-11-26：首曲变了要删掉旧解析结果，下次 task 会重新 resolve 新封面。
     private static func invalidate(_ id: String) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         infoCache[id] = nil
         checked.remove(id)
+        lock.unlock()
+        persist(id, info: nil)
     }
 }
