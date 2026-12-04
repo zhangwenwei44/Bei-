@@ -19,8 +19,11 @@ struct PlaylistVinylSection: View {
     let detail: (Playlist) -> AnyView
     /// 拉整张歌单的歌曲（不同来源用不同接口）。
     let songsProvider: (Playlist) async -> [Song]
+    /// 🔴 v3.2.4：长按卡位（用于「私藏歌单 ⇄ 自建歌单」切换）。
+    var onLongPress: (() -> Void)? = nil
 
     @EnvironmentObject private var store: PlayerStore
+    @ObservedObject private var covers = PlaylistCoverStore.shared
 
     /// 卡位上的那张（nil = 还没初始化，用列表第一张）
     @State private var featureID: String?
@@ -66,6 +69,12 @@ struct PlaylistVinylSection: View {
                     }
                     .frame(width: cardSize, height: cardSize, alignment: .leading)
                     .zIndex(2)
+                    // 🔴 v3.2.4：长按卡位切换「私藏歌单 / 自建歌单」。
+                    //    用 simultaneousGesture：不能抢掉卡片的点按进详情、播放钮、推唱片手势。
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 0.5)
+                            .onEnded { _ in onLongPress?() }
+                    )
                 }
                 .frame(height: cardSize)
                 .padding(.horizontal, 16)
@@ -207,7 +216,8 @@ struct PlaylistVinylSection: View {
                        size: 300, corner: 5,
                        displayWidth: cardSize, displayHeight: cardSize,
                        hiRes: true,
-                       retainPreviousOnUpdate: true)
+                       retainPreviousOnUpdate: true,
+                       overrideImage: covers.image(for: Self.listID(playlist)))
                 .frame(width: cardSize, height: cardSize)
 
             LinearGradient(colors: [.clear, .black.opacity(0.55)],
@@ -283,7 +293,8 @@ struct PlaylistVinylSection: View {
                   fallbackKeys: current.map { [$0.id] } ?? [],
                   seed: current?.name ?? "playlist-peek",
                   hasShadow: false,
-                  retainPrevious: true)
+                  retainPrevious: true,
+                  overrideImage: current.flatMap { covers.image(for: Self.listID($0)) })
             .frame(width: discSize, height: discSize)
             .offset(x: cardSize - discSize + discPeek)
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: current?.id)
@@ -300,7 +311,8 @@ struct PlaylistVinylSection: View {
                               coverURL: playlist.coverURL,
                               fallbackKeys: [playlist.id],
                               seed: playlist.name,
-                              hasShadow: false)
+                              hasShadow: false,
+                              overrideImage: covers.image(for: Self.listID(playlist)))
                         .frame(width: discSize, height: discSize)
                         .contentShape(Circle())
                         .onTapGesture { absorb(playlist) }
@@ -397,6 +409,13 @@ struct PlaylistVinylSection: View {
         store.play(songs, startAt: 0)
         Haptics.soft()
         Log.info("发现页", "歌单播放「\(playlist.name)」\(songs.count) 首")
+    }
+
+    /// 歌单 id 去掉 "kugou-list:" 前缀后的 listid（自定义封面按它索引）。
+    static func listID(_ playlist: Playlist) -> String {
+        playlist.id.hasPrefix("kugou-list:")
+            ? String(playlist.id.dropFirst("kugou-list:".count))
+            : playlist.id
     }
 
     private func dedupForQueue(_ songs: [Song]) -> [Song] {

@@ -1097,6 +1097,10 @@ struct KugouPlaylistDetail: View {
     @State private var isSelecting = false
     @State private var selectedIDs: Set<String> = []
 
+    /// 🔴 v3.2.4：歌单自定义封面（本机保存，见 PlaylistCoverStore）。
+    @ObservedObject private var playlistCovers = PlaylistCoverStore.shared
+    @State private var showCoverPicker = false
+
     // 🔴 2026-11-11：歌单排序（酷狗同款 7 种方式）。偏好全局记住，
     //    自定义顺序按歌单 id 单独存，互不影响。
     @State private var showSortSheet = false
@@ -1163,12 +1167,15 @@ struct KugouPlaylistDetail: View {
         firstSong?.coverFallbackKeys ?? []
     }
 
+    /// 用户给这个歌单设的自定义封面（有就一路优先）。
+    private var customCover: UIImage? { playlistCovers.image(for: listid) }
+
     var body: some View {
         ImmersiveSongListContainer(
             state: headerState,
             // 🔴 加入第一首歌 id：歌曲异步加载完 / 封面登记完成后，第一首会变化 →
             //    浮层 rootView 重建一次，CoverImage 才能用新的 fallbackKeys 去 resolve 真实封面。
-            heroKey: "\(heroURL?.absoluteString ?? "-")|\(name)|\(firstSong?.id ?? "-")|\(heroReady ? 1 : 0)|\(songs.count)",
+            heroKey: "\(heroURL?.absoluteString ?? "-")|\(name)|\(firstSong?.id ?? "-")|\(heroReady ? 1 : 0)|\(songs.count)|\(playlistCovers.token(for: listid))",
             hero: {
                 ImmersiveCoverHero(
                     url: heroURL,
@@ -1180,7 +1187,8 @@ struct KugouPlaylistDetail: View {
                     subtitle: "酷狗歌单",
                     detail: songs.isEmpty ? nil : "\(songs.count) 首",
                     headerHeight: headerState.headerHeight,
-                    onHeroLight: { headerState.setHeroLight($0) }
+                    onHeroLight: { headerState.setHeroLight($0) },
+                    overrideImage: customCover
                 )
             },
             sticky: { actionBar },
@@ -1374,6 +1382,19 @@ struct KugouPlaylistDetail: View {
                         Button { isSelecting = true; selectedIDs.removeAll() } label: {
                             Label("多选下载", systemImage: "checkmark.circle")
                         }
+                        // 🔴 v3.2.4：自建歌单可换封面（本机生效）。
+                        Button { showCoverPicker = true } label: {
+                            Label(playlistCovers.hasCover(for: listid) ? "更换歌单封面" : "设置歌单封面",
+                                  systemImage: "photo.on.rectangle")
+                        }
+                        if playlistCovers.hasCover(for: listid) {
+                            Button(role: .destructive) {
+                                PlaylistCoverStore.shared.remove(for: listid)
+                                Haptics.light()
+                            } label: {
+                                Label("恢复默认封面", systemImage: "arrow.uturn.backward")
+                            }
+                        }
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 16, weight: .semibold))
@@ -1426,6 +1447,13 @@ struct KugouPlaylistDetail: View {
             Button("好", role: .cancel) { downloadResult = nil }
         } message: {
             Text(downloadResult ?? "")
+        }
+        // 🔴 v3.2.4：封面选择器挂在吸顶行上，避开「iOS 15 一条链上多个 .sheet 只有最后一个生效」。
+        .sheet(isPresented: $showCoverPicker) {
+            AuroraImagePicker { image in
+                PlaylistCoverStore.shared.set(image, for: listid)
+                Haptics.success()
+            }
         }
     }
 
@@ -2108,6 +2136,8 @@ private struct PlaylistFirstCover: View {
 
     @State private var info = CoverInfo()
     @State private var loaded = false
+    /// 🔴 v3.2.4：歌单自定义封面（用户在详情页换过就优先显示它）。
+    @ObservedObject private var playlistCovers = PlaylistCoverStore.shared
     /// 🔴 2026-11-26：收藏增删时自增，强制 .task 重跑（同一个歌单 id 不会自己重跑）。
     @State private var refreshToken: UInt64 = 0
 
@@ -2143,7 +2173,8 @@ private struct PlaylistFirstCover: View {
                    // 🔴 v3.2.1：首曲信息还没解析出来时不要先上蓝色兜底图（那就是用户
                    //    说的「每次启动都过一遍这张图」）。有落盘缓存时 resolvedURL 已就位，
                    //    图会直接从磁盘缓存出，占位只会是一瞬。
-                   suppressOfflineFallback: !loaded && Self.cached(playlist.id) == nil)
+                   suppressOfflineFallback: !loaded && Self.cached(playlist.id) == nil,
+                   overrideImage: playlistCovers.image(for: playlist.id))
             .task(id: taskID) {
                 // 🔴 2026-11-26(三)：「默认收藏」以本地收藏表为权威首曲 —— 和详情页
                 //    displaySongs 同一套补齐逻辑（新收藏置顶 + 排除取消项），所以用户在

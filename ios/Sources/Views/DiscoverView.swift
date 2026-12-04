@@ -64,6 +64,9 @@ struct DiscoverView: View {
     @State private var recommendedPlaylists: [Playlist] = []
     /// 🔴 v3.1.2：「我的歌单」——登录酷狗后拉到的收藏歌单（版式与歌单推荐一致）。
     @State private var myPlaylists: [Playlist] = []
+    /// 🔴 v3.2.4：同一个账号下的「自建歌单」列表（isFav == false），长按卡片时切换过去。
+    @State private var myOwnPlaylists: [Playlist] = []
+    @State private var myPlaylistShowsOwn = false
     @State private var squarePage = 1
     @State private var squareTotal = 0
     @State private var isLoadingMore = false
@@ -468,7 +471,8 @@ struct DiscoverView: View {
         // 🔴 v3.0.39：改用「当前播放歌是否属于本列表」判定（之前只比 queueID，
         //    从详情页播放时 queueID 是歌单 id 而非 "daily"，导致封面不跟随）。
         let dailyCurrent = store.current.flatMap { cur in dailySongs.first { $0.id == cur.id } }
-        let dailyDisplay = dailyCurrent ?? dailySongs.first
+        // 🔴 v3.2.4：没在播这张列表时，封面从列表里随机挑一首，不再死死钉在第一首。
+        let dailyDisplay = dailyCurrent ?? entryPicks["daily"] ?? dailySongs.first
         let dailyActive = dailyCurrent != nil
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
@@ -526,6 +530,45 @@ struct DiscoverView: View {
                 try? await Task.sleep(nanoseconds: UInt64(2 + attempt) * 1_000_000_000)
             }
         }
+        // 🔴 v3.2.4：顶部 4 张卡的「闲时随机封面」。
+        //    数据一变就重挑一次；之后每 18 秒在**没播放**时换一张，播放中始终跟随当前歌。
+        .task(id: entryPickKey) {
+            refreshEntryPicks()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 18_000_000_000)
+                if Task.isCancelled { break }
+                if !store.isPlaying { refreshEntryPicks() }
+            }
+        }
+    }
+
+    /// 🔴 v3.2.4：顶部大卡随机封面 —— 数据指纹。任何一张卡的候选歌单数量变了就重挑。
+    private var entryPickKey: String {
+        let ranks = ["35811", "6666", "33166"]
+            .map { "\($0):\((rankPreviewSongs[$0] ?? []).count)" }
+            .joined(separator: ",")
+        return "\(dailySongs.count)|\(ranks)"
+    }
+
+    /// 重新给四张卡各抽一首（尽量不抽到上次那张，保证「看得出换了」）。
+    private func refreshEntryPicks() {
+        var next = entryPicks
+        if let pick = Self.randomPick(from: dailySongs, excluding: entryPicks["daily"]) {
+            next["daily"] = pick
+        }
+        for rid in ["35811", "6666", "33166"] {
+            if let pick = Self.randomPick(from: rankPreviewSongs[rid] ?? [], excluding: entryPicks[rid]) {
+                next[rid] = pick
+            }
+        }
+        // 只比 id：Song 全量比较没意义，还会因为封面字段变化白刷一次。
+        let changed = next.mapValues { $0.id } != entryPicks.mapValues { $0.id }
+        if changed { entryPicks = next }
+    }
+
+    private static func randomPick(from songs: [Song], excluding old: Song?) -> Song? {
+        let pool = songs.filter { $0.id != old?.id }
+        return (pool.isEmpty ? songs : pool).randomElement()
     }
 
     @ViewBuilder
@@ -545,7 +588,8 @@ struct DiscoverView: View {
         let cur = store.current
         let inPreview = cur.flatMap { c in (rankPreviewSongs[rankID] ?? []).first { $0.id == c.id } }
         let active = inPreview != nil || store.queueID == "feed:\(title)" || store.queueID == pl.id
-        let display = (active ? cur : nil) ?? first
+        // 🔴 v3.2.4：空闲时随机挑一首做封面（见 refreshEntryPicks），播放时仍跟当前歌。
+        let display = (active ? cur : nil) ?? entryPicks[rankID] ?? first
         NavigationLink {
             PlaylistDetailView(playlist: pl)
         } label: {
@@ -1100,21 +1144,39 @@ struct DiscoverView: View {
     /// 🔴 v3.1.3：标题改成「<酷狗昵称>的私藏歌单」，昵称取不到时退回「我的私藏歌单」。
     private var myPlaylistSection: some View {
         let nick = kugouAuth.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sectionTitle = nick.isEmpty ? "我的私藏歌单" : "\(nick)的私藏歌单"
+        // 🔴 v3.2.4：长按卡位在「收藏歌单 / 自建歌单」之间切换（用户要求）。
+        let showingOwn = myPlaylistShowsOwn && !myOwnPlaylists.isEmpty
+        let boxed = showingOwn ? myOwnPlaylists : myPlaylists
+        let kind = showingOwn ? "自建歌单" : "私藏歌单"
+        let sectionTitle = nick.isEmpty ? "我的\(kind)" : "\(nick)的\(kind)"
         return Group {
-            if !myPlaylists.isEmpty {
+            if !boxed.isEmpty {
                 PlaylistVinylSection(
                     title: sectionTitle,
-                    playlists: myPlaylists,
+                    playlists: boxed,
                     detail: { playlist in
                         AnyView(KugouPlaylistDetail(listid: Self.kugouListID(playlist),
                                                     name: playlist.name,
                                                     coverURL: playlist.coverURL?.absoluteString))
                     },
-                    songsProvider: { playlist in await self.fetchMyPlaylistSongs(playlist) }
+                    songsProvider: { playlist in await self.fetchMyPlaylistSongs(playlist) },
+                    onLongPress: { toggleMyPlaylistMode() }
                 )
             }
         }
+    }
+
+    /// 长按卡片：收藏歌单 ⇄ 自建歌单。目标分组为空时不切（避免整块变骨架，看着像消失了）。
+    private func toggleMyPlaylistMode() {
+        let targetOwn = !myPlaylistShowsOwn
+        let target = targetOwn ? myOwnPlaylists : myPlaylists
+        Haptics.soft()
+        guard !target.isEmpty else {
+            Log.info("发现页", "歌单卡长按：目标分组为空（\(targetOwn ? "自建" : "收藏")），不切换")
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.2)) { myPlaylistShowsOwn = targetOwn }
+        Log.info("发现页", "歌单卡切换 → \(targetOwn ? "自建歌单 \(myOwnPlaylists.count) 个" : "收藏歌单 \(myPlaylists.count) 个")")
     }
 
     /// 我的歌单：listid 存在 id 的 "kugou-list:" 后面。
@@ -1136,6 +1198,7 @@ struct DiscoverView: View {
     private func loadMyPlaylists(force: Bool = false) async {
         guard kugouAuth.isLoggedIn else {
             if !myPlaylists.isEmpty { myPlaylists = [] }
+            if !myOwnPlaylists.isEmpty { myOwnPlaylists = [] }
             return
         }
         guard force || myPlaylists.isEmpty else { return }
@@ -1158,6 +1221,8 @@ struct DiscoverView: View {
             return
         }
         let favs = lists.filter { $0.isFav }
+        // 🔴 v3.2.4：自建歌单（isFav == false）单独存一份，供长按切换。
+        let owns = lists.filter { !$0.isFav }
         // 收藏歌单为空（新账号 / 只有自建歌单）时退回展示全部，避免整块板块消失。
         let picks = favs.isEmpty ? lists : favs
         myPlaylists = picks.map { item in
@@ -1171,7 +1236,20 @@ struct DiscoverView: View {
                      creatorName: favs.isEmpty ? "我的歌单" : "我收藏的",
                      source: .kugou)
         }
-        Log.info("发现页", "我的歌单加载 \(myPlaylists.count)/\(lists.count) 个（收藏 \(favs.count) 个）")
+        myOwnPlaylists = owns.map { item in
+            Playlist(id: "kugou-list:\(item.id)",
+                     name: item.name,
+                     coverURL: item.coverURL.flatMap { raw -> URL? in
+                         let fixed = raw.hasPrefix("http://") ? "https://" + String(raw.dropFirst("http://".count)) : raw
+                         return URL(string: fixed)
+                     },
+                     trackCount: item.songCount,
+                     creatorName: "我创建的",
+                     source: .kugou)
+        }
+        // 当前正在显示自建、但自建也没了 → 退回收藏模式，避免板块整体消失。
+        if myPlaylistShowsOwn, myOwnPlaylists.isEmpty { myPlaylistShowsOwn = false }
+        Log.info("发现页", "我的歌单加载 \(myPlaylists.count)/\(lists.count) 个（收藏 \(favs.count) 个，自建 \(owns.count) 个）")
     }
 
     // MARK: 🔴 v2.9.17 热门歌手专辑（原「专辑推荐」板块改为展示热门歌手的专辑）
@@ -2310,6 +2388,8 @@ struct DiscoverView: View {
     /// 播放/暂停一下卡片上的歌名就换，看着很跳。数据（重新）加载完成时才换。
     @State private var dailyPick: Song?
     @State private var guessPick: Song?
+    /// 🔴 v3.2.4：顶部大卡「闲时随机封面」的选中歌（key = "daily" / 榜单 rankid）。
+    @State private var entryPicks: [String: Song] = [:]
 
     private var guessSubtitle: String {
         if let pick = guessPick { return "\(pick.title) · \(pick.artist)" }
@@ -3811,6 +3891,8 @@ struct VinylDisc: View {
     /// 🔴 v3.1.9：中心标签的兜底底色。传深色时是「空唱片」（没有封面、也不出现白色占位块），
     ///    用于歌单数据还没回来时占住右侧位置；默认 nil，所有既有调用点行为不变。
     var centerFallback: Color? = nil
+    /// 🔴 v3.2.4：歌单自定义封面（传了就优先画，不再联网 resolve）。
+    var overrideImage: UIImage? = nil
 
     /// 🔴 v3.2.3：改用 Core Animation 的 repeatForever 匀速旋转，彻底去掉 TimelineView。
     ///    TimelineView 版本每秒要把「黑胶 + 中心封面 + 7 圈纹路 + 阴影」整棵子树重建 30 次，
@@ -3822,6 +3904,7 @@ struct VinylDisc: View {
         Group {
             if isSpinning {
                 discContent
+                    .drawingGroup(opaque: false, colorMode: .nonLinear)
                     .rotationEffect(.degrees(spinning ? 360 : 0))
                     .animation(.linear(duration: 24).repeatForever(autoreverses: false),
                                value: spinning)
@@ -3835,8 +3918,11 @@ struct VinylDisc: View {
             }
         }
         .frame(width: size, height: size)
-        // 🔴 阴影放在旋转层外面：跟着转的话每一帧都要重算离屏阴影。
-        .shadow(color: hasShadow ? .black.opacity(0.18) : .clear, radius: 6, y: 3)
+        // 🔴 阴影放在旋转层外面，且**只在静止时画**：
+        //    转起来以后圆形唱片的投影看不出变化，但每帧重算离屏模糊非常吃 GPU，
+        //    两张以上同时转就会拖慢滚动。旋转时直接不要阴影。
+        .shadow(color: (!isSpinning && hasShadow) ? .black.opacity(0.18) : .clear,
+                radius: 6, y: 3)
     }
 
     private var discContent: some View {
@@ -3862,7 +3948,8 @@ struct VinylDisc: View {
                        size: 200, corner: 0,
                        displayWidth: size * 0.56, displayHeight: size * 0.56,
                        fallbackColor: centerFallback,
-                       hiRes: true, retainPreviousOnUpdate: retainPrevious)
+                       hiRes: true, retainPreviousOnUpdate: retainPrevious,
+                       overrideImage: overrideImage)
                 .frame(width: size * 0.56, height: size * 0.56)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))

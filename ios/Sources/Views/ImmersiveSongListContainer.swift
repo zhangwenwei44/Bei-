@@ -445,6 +445,8 @@ struct ImmersiveCoverHero: View {
     let headerHeight: CGFloat
     /// 🔴 2026-11-25：大图顶部亮度回报（浅色 → 顶栏/状态栏切黑字）。
     var onHeroLight: ((Bool) -> Void)? = nil
+    /// 🔴 v3.2.4：歌单自定义封面。传了就优先画它，不再看 url / fallbackKeys。
+    var overrideImage: UIImage? = nil
 
     var body: some View {
         let screenW = UIScreen.main.bounds.width
@@ -467,7 +469,8 @@ struct ImmersiveCoverHero: View {
                 //    否则 480px 歌单封面会被放大成糊图（用户真机截图）。
                 hiRes: true,
                 // 🔴 2026-11-25：浅色大图自动切黑字顶栏（含缓存首帧）。
-                onImageReady: { img in onHeroLight?(HeroBrightness.topIsLight(img)) }
+                onImageReady: { img in onHeroLight?(HeroBrightness.topIsLight(img)) },
+                overrideImage: overrideImage
             )
             .frame(width: screenW, height: headerHeight)
             .clipped()

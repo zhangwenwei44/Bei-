@@ -736,6 +736,9 @@ struct CoverImage: View {
     /// 🔴 v3.2.1：暂时还拿不到任何地址（首曲还在解析）时，不要急着上「蓝色唱片」兜底图。
     ///    否则列表行会先闪一张蓝色音符图，等真封面到了再换掉。默认 false，其它调用点不变。
     var suppressOfflineFallback: Bool = false
+    /// 🔴 v3.2.4：调用方手里已经有一张现成的图（歌单自定义封面）时直接画它，
+    ///    不再走 URL / 缓存 / 联网反查。默认 nil，所有既有调用点行为完全不变。
+    var overrideImage: UIImage? = nil
 
     @State private var image: UIImage?
     @State private var resolved: URL?
@@ -792,9 +795,9 @@ struct CoverImage: View {
         return nil
     }
 
-    /// 真正绘制的图：异步请求完成前，先用共享缓存里已有的同图顶上。
+    /// 真正绘制的图：调用方给了封面覆盖图就先用它，否则异步请求完成前先用共享缓存里已有的同图顶上。
     private var displayImage: UIImage? {
-        image ?? cachedCover
+        overrideImage ?? image ?? cachedCover
     }
 
     /// 🔴 2026-11-25：每次真正显示的图变化时通知（含缓存首帧 / 高清替换），
@@ -864,6 +867,8 @@ struct CoverImage: View {
         //    避免新歌联网失败时 installFallbackIfNeeded() 因 image != nil 跳过
         //    → 迷你条继续显示上一首封面。清空与加载绑在同一 task，顺序可靠。
         .task(id: taskKey) {
+            // 🔴 v3.2.4：已有调用方指定的覆盖图（歌单自定义封面）时不做任何加载。
+            if overrideImage != nil { return }
             // 🔴 v3.0.68：换图时先清掉上一张 resolve 回来的地址。
             //    否则 baseCandidates() 会把旧地址也算进来，命中旧图缓存 → cachedCover 非空
             //    → image 不清空 → 新专辑/新歌先照旧图，看起来就是「换了还在显示上一张」。
@@ -881,10 +886,12 @@ struct CoverImage: View {
         // 只能用外部输入做 key。绝不能依赖 resolve 后回填到登记表的地址：
         // 榜单一次批量补封面会持续改登记表，导致所有行 key 集体变化、
         // 正在进行的请求被集体取消再重发，形成满屏「已取消」的请求风暴。
+        // 🔴 v3.2.4：覆盖图的有无也算进 key —— 用户「恢复默认封面」后要重新走一次加载。
+        let overrideMark = overrideImage != nil ? "|ov" : ""
         if let url {
-            return url.absoluteString + "|" + size.description
+            return url.absoluteString + "|" + size.description + overrideMark
         }
-        return "k:" + fallbackKeys.joined(separator: ",") + "|" + size.description
+        return "k:" + fallbackKeys.joined(separator: ",") + "|" + size.description + overrideMark
     }
 
     /// 🔴 2026-11-24(六)闪退根因修复：本函数在 `.task { await load() }` 里调用，
