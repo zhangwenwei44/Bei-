@@ -33,6 +33,9 @@ struct PlaylistVinylSection: View {
     /// 🔴 v3.1.14：卡片副标题要显示「N 首 · 总时长」。时长只在可见的几张卡上懒加载
     /// （每张一次歌单接口，串行 + 间隔），避免推荐页一进来并发拉十几张歌单解析 JSON 造成卡顿。
     @State private var durations: [String: Double] = [:]
+    /// 🔴 v3.1.16：可见卡的歌曲顺手缓存一份。之前点播放要现场拉歌单接口（几秒没反应，
+    ///    用户会连点好几次），现在点下去直接用缓存开播。
+    @State private var songCache: [String: [Song]] = [:]
 
     /// 视觉参数与「热门歌手专辑」完全一致
     private let cardSize: CGFloat = 148
@@ -94,8 +97,17 @@ struct PlaylistVinylSection: View {
             guard !songs.isEmpty else { continue }
             let total = songs.reduce(0.0) { $0 + max(0, $1.duration) }
             durations[id] = total
+            storeSongsCache(songs, for: id)
             // 错峰：一张一张来，给主线程留出滚动/动画的余量。
             _ = try? await Task.sleep(nanoseconds: 600_000_000)
+        }
+    }
+
+    /// 缓存再按（点播放要用的）歌单歌曲，只保留最近几张，避免把整页十几张歌单都堆在内存里。
+    private func storeSongsCache(_ songs: [Song], for id: String) {
+        songCache[id] = songs
+        if songCache.count > 6, let oldest = songCache.keys.first(where: { $0 != id }) {
+            songCache.removeValue(forKey: oldest)
         }
     }
 
@@ -149,6 +161,11 @@ struct PlaylistVinylSection: View {
         if let featureID, playlists.contains(where: { $0.id == featureID }) {
             // 保留用户已经推到卡位的那张，队列按「除了它之外的全部」重建
             queue = playlists.filter { $0.id != featureID }
+        } else if let playing = playlists.first(where: { $0.id == store.queueID }) {
+            // 🔴 v3.1.16：切到别的页面再回来，@State 被销毁重建，卡位会回到第一张，
+            //    看起来就像「播放断了、唱片也不转了」。这里优先让正在播放的那张占住卡位。
+            featureID = playing.id
+            queue = playlists.filter { $0.id != playing.id }
         } else {
             featureID = first.id
             queue = Array(playlists.dropFirst())
@@ -235,6 +252,11 @@ struct PlaylistVinylSection: View {
                 }
             }
             .buttonStyle(PlayPulseButtonStyle())
+            // 🔴 v3.1.16：可视按钮 28pt，但点击区扩到 44pt —— 之前按钮太小，
+            //    手指偏一点就落到下面的卡片链接上，感觉「点了没反应、要点好几次」。
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .padding(-8)
             .padding(9)
             .zIndex(3)
         }
@@ -341,9 +363,14 @@ struct PlaylistVinylSection: View {
             Haptics.soft()
             return
         }
+        // 已经有一个歌单在取歌中，别再叠第二个请求（叠了会互相抢 store，表现就是「点几次才播」）。
+        guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
-        var songs = await songsProvider(playlist)
+        var songs = songCache[playlist.id] ?? []
+        if songs.isEmpty {
+            songs = await songsProvider(playlist)
+        }
         songs = dedupForQueue(songs)
         if songs.isEmpty {
             // 兜底：按歌单名搜一遍（接口偶发失败时也不至于点了完全没反应）
@@ -353,6 +380,7 @@ struct PlaylistVinylSection: View {
             Log.warn("发现页", "歌单「\(playlist.name)」没拉到歌曲，无法播放")
             return
         }
+        storeSongsCache(songs, for: playlist.id)
         CoverResolver.shared.bind(from: songs, to: [playlist.id])
         store.setQueueOrigin(id: playlist.id, title: playlist.name)
         store.play(songs, startAt: 0)
