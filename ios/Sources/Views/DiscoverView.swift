@@ -3829,7 +3829,10 @@ struct VinylDisc: View {
         //    封面按 124pt 规格解码缓存，转动重建时也能立刻用缓存图顶上。
         Group {
             if isSpinning {
-                TimelineView(.animation) { timeline in
+                // 🔴 v3.1.14：优化推荐页卡顿 —— 原来 .animation 默认 60fps，
+                //    同时转 3~4 张唱片时主线程每秒重建 200+ 次。唱片 24 秒才转一圈，
+                //    30fps 视觉上完全够，CPU 直接砍一半。
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                     let t = timeline.date.timeIntervalSinceReferenceDate
                     let angle = (t * 360.0 / 24.0).truncatingRemainder(dividingBy: 360)
                     discContent.rotationEffect(.degrees(angle))

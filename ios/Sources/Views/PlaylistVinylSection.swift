@@ -30,6 +30,9 @@ struct PlaylistVinylSection: View {
     @State private var scrollIndex = 0
     /// 正在拉这首歌单的歌曲
     @State private var isLoading = false
+    /// 🔴 v3.1.14：卡片副标题要显示「N 首 · 总时长」。时长只在可见的几张卡上懒加载
+    /// （每张一次歌单接口，串行 + 间隔），避免推荐页一进来并发拉十几张歌单解析 JSON 造成卡顿。
+    @State private var durations: [String: Double] = [:]
 
     /// 视觉参数与「热门歌手专辑」完全一致
     private let cardSize: CGFloat = 148
@@ -67,6 +70,45 @@ struct PlaylistVinylSection: View {
         }
         .onAppear { sync() }
         .onChange(of: playlists.map(\.id)) { _ in sync() }
+        // 只为当前可见的卡位 + 前两张黑胶加载时长，进页面后错峰跑，不抢首屏。
+        .task(id: visibleDurationKey) {
+            await loadVisibleDurations()
+        }
+    }
+
+    /// 可见卡片的 id 串（卡位 + 队列前两位）。变化时重新触发一次时长加载。
+    private var visibleDurationKey: String {
+        var ids: [String] = []
+        if let id = current?.id { ids.append(id) }
+        ids.append(contentsOf: queue.prefix(2).map(\.id))
+        return ids.joined(separator: ",")
+    }
+
+    private func loadVisibleDurations() async {
+        var ids: [String] = []
+        if let id = current?.id { ids.append(id) }
+        ids.append(contentsOf: queue.prefix(2).map(\.id))
+        for id in ids where durations[id] == nil {
+            guard let playlist = playlists.first(where: { $0.id == id }) else { continue }
+            let songs = await songsProvider(playlist)
+            guard !songs.isEmpty else { continue }
+            let total = songs.reduce(0.0) { $0 + max(0, $1.duration) }
+            durations[id] = total
+            // 错峰：一张一张来，给主线程留出滚动/动画的余量。
+            _ = try? await Task.sleep(nanoseconds: 600_000_000)
+        }
+    }
+
+    /// 「N 首 · 5 小时 12 分」；时长还没回来时先只显示数量。
+    private func statsText(_ playlist: Playlist) -> String {
+        let count = playlist.trackCount > 0 ? playlist.trackCount : 0
+        let countText = count > 0 ? "\(count) 首" : "歌单"
+        guard let seconds = durations[playlist.id], seconds > 0 else { return countText }
+        let total = Int(seconds.rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        if hours > 0 { return "\(countText) · \(hours) 小时 \(minutes) 分" }
+        return "\(countText) · \(max(1, minutes)) 分钟"
     }
 
     // MARK: 头部
@@ -145,10 +187,16 @@ struct PlaylistVinylSection: View {
                         VStack(alignment: .leading, spacing: 2) {
                             // 🔴 v3.1.3：长歌单名改成跑马灯（与歌单页/榜单卡同一套横向滚动）
                             MarqueeText(text: playlist.name, size: 13, weight: .semibold, color: .white)
-                            Text(playlist.creatorName.isEmpty ? "酷狗音乐" : playlist.creatorName)
+                            // 🔴 v3.1.14：这张歌单就是当前播放队列时，额外显示正在播放的歌曲名；
+                            //    副标题固定显示「N 首 · 总时长」（替换掉原来「我收藏的 / 宝藏歌曲收藏夹」这类没信息量的文案）。
+                            Text(statsText(playlist))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.white.opacity(0.75))
                                 .lineLimit(1)
+                            if isThis, let cur = store.current {
+                                MarqueeText(text: "♪ \(cur.title)", size: 10.5, weight: .regular,
+                                            color: .white.opacity(0.9))
+                            }
                         }
                         // 右下角留出播放钮的位置
                         Spacer(minLength: 36)

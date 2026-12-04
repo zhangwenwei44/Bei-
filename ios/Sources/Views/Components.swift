@@ -1680,7 +1680,10 @@ struct EqualizerBars: View {
     var body: some View {
         Group {
             if isPlaying {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                // 🔴 v3.1.14：优化推荐页卡顿 —— 30fps → 24fps。
+                //    页面上同时有 4 组均衡器（顶部大卡 + 三张歌单卡）在跑，
+                //    降到 24fps 视觉几乎无差，却少 20% 的重绘。
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
                     let t = context.date.timeIntervalSinceReferenceDate
                     bars(heights: (0..<4).map { i in
                         let wave = 0.5 + 0.5 * sin(t * speed + phases[i])
