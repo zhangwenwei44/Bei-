@@ -3812,24 +3812,31 @@ struct VinylDisc: View {
     ///    用于歌单数据还没回来时占住右侧位置；默认 nil，所有既有调用点行为不变。
     var centerFallback: Color? = nil
 
+    /// 🔴 v3.2.3：改用 Core Animation 的 repeatForever 匀速旋转，彻底去掉 TimelineView。
+    ///    TimelineView 版本每秒要把「黑胶 + 中心封面 + 7 圈纹路 + 阴影」整棵子树重建 30 次，
+    ///    推荐页同时有 2~3 张唱片在转（加上均衡器条），滚动时主线程被这些重建拖住 → 卡顿。
+    ///    现在整盘旋转交给 GPU 做 transform 动画，音乐不停就一直转，SwiftUI 每秒 0 次重建。
+    @State private var spinning = false
+
     var body: some View {
-        // 🔴 v3.0.37：中心圆形歌曲封面随唱片一起转动（整盘旋转）；
-        //    封面按 124pt 规格解码缓存，转动重建时也能立刻用缓存图顶上。
         Group {
             if isSpinning {
-                // 🔴 v3.1.14：优化推荐页卡顿 —— 原来 .animation 默认 60fps，
-                //    同时转 3~4 张唱片时主线程每秒重建 200+ 次。唱片 24 秒才转一圈，
-                //    30fps 视觉上完全够，CPU 直接砍一半。
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                    let t = timeline.date.timeIntervalSinceReferenceDate
-                    let angle = (t * 360.0 / 24.0).truncatingRemainder(dividingBy: 360)
-                    discContent.rotationEffect(.degrees(angle))
-                }
+                discContent
+                    .rotationEffect(.degrees(spinning ? 360 : 0))
+                    .animation(.linear(duration: 24).repeatForever(autoreverses: false),
+                               value: spinning)
+                    // 先归零再起转：视图被复用/暂停恢复时，值没变化不会重新触发动画。
+                    .onAppear {
+                        spinning = false
+                        DispatchQueue.main.async { spinning = true }
+                    }
             } else {
                 discContent
             }
         }
         .frame(width: size, height: size)
+        // 🔴 阴影放在旋转层外面：跟着转的话每一帧都要重算离屏阴影。
+        .shadow(color: hasShadow ? .black.opacity(0.18) : .clear, radius: 6, y: 3)
     }
 
     private var discContent: some View {
@@ -3860,6 +3867,5 @@ struct VinylDisc: View {
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
         }
-        .shadow(color: hasShadow ? .black.opacity(0.18) : .clear, radius: 6, y: 3)
     }
 }
