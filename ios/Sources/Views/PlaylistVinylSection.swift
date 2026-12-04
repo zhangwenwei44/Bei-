@@ -176,91 +176,100 @@ struct PlaylistVinylSection: View {
     // MARK: 卡片位
 
     private func featureCard(_ playlist: Playlist) -> some View {
+        NavigationLink {
+            detail(playlist)
+        } label: {
+            cardBody(playlist)
+        }
+        .buttonStyle(.plain)
+        // 🔴 v3.1.17：播放钮改成 **叠在导航链接之上的 overlay**，而不是 ZStack 里的兄弟层。
+        //    之前 ZStack + zIndex 在小点击区/负 padding 下会被 NavigationLink 抢走命中，
+        //    手指按在按钮上却推开了歌单详情（用户说的「首次点播放误触播放列表」）。
+        //    overlay 天生位于上层，命中优先级稳定，按钮本身点击区 44pt。
+        .overlay(alignment: .bottomTrailing) {
+            playButton(playlist)
+                .padding(6)
+        }
+        .frame(width: cardSize, height: cardSize)
+    }
+
+    private func cardBody(_ playlist: Playlist) -> some View {
+        let isThis = store.queueID == playlist.id
+        return ZStack(alignment: .bottom) {
+            // 🔴 v3.1.7：修「黑胶卡片换卡时先闪一块白色才出图」。
+            //    之前这里挂了 `.id(playlist.id)`，换卡位等于把 CoverImage 整个重建，
+            //    @State 里的图被清空 → 必然先过一帧白色流光占位。
+            //    现在去掉 .id，再开 retainPreviousOnUpdate：新封面上来前一直显示上一张，
+            //    到位后淡入切换，中间不再有白块。
+            CoverImage(url: playlist.coverURL,
+                       fallbackKeys: [playlist.id],
+                       seed: playlist.name,
+                       size: 300, corner: 5,
+                       displayWidth: cardSize, displayHeight: cardSize,
+                       hiRes: true,
+                       retainPreviousOnUpdate: true)
+                .frame(width: cardSize, height: cardSize)
+
+            LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                           startPoint: .center, endPoint: .bottom)
+
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    // 🔴 v3.1.3：长歌单名改成跑马灯（与歌单页/榜单卡同一套横向滚动）
+                    MarqueeText(text: playlist.name, size: 13, weight: .semibold, color: .white)
+                    // 🔴 v3.1.14：这张歌单就是当前播放队列时，额外显示正在播放的歌曲名；
+                    //    副标题固定显示「N 首 · 总时长」（替换掉原来「我收藏的 / 宝藏歌曲收藏夹」这类没信息量的文案）。
+                    Text(statsText(playlist))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
+                    if isThis, let cur = store.current {
+                        MarqueeText(text: "♪ \(cur.title)", size: 10.5, weight: .regular,
+                                    color: .white.opacity(0.9))
+                    }
+                }
+                // 右下角留出播放钮的位置
+                Spacer(minLength: 36)
+            }
+            .foregroundStyle(.white)
+            .padding(10)
+        }
+        .frame(width: cardSize, height: cardSize)
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
+    /// 卡片右下角的播放钮：可视 28pt，命中区 44pt。
+    private func playButton(_ playlist: Playlist) -> some View {
         let isThis = store.queueID == playlist.id
         let playing = isThis && store.isPlaying
-        return ZStack(alignment: .bottomTrailing) {
-            NavigationLink {
-                detail(playlist)
-            } label: {
-                ZStack(alignment: .bottom) {
-                    // 🔴 v3.1.7：修「黑胶卡片换卡时先闪一块白色才出图」。
-                    //    之前这里挂了 `.id(playlist.id)`，换卡位等于把 CoverImage 整个重建，
-                    //    @State 里的图被清空 → 必然先过一帧白色流光占位。
-                    //    现在去掉 .id，再开 retainPreviousOnUpdate：新封面上来前一直显示上一张，
-                    //    到位后淡入切换，中间不再有白块。
-                    CoverImage(url: playlist.coverURL,
-                               fallbackKeys: [playlist.id],
-                               seed: playlist.name,
-                               size: 300, corner: 5,
-                               displayWidth: cardSize, displayHeight: cardSize,
-                               hiRes: true,
-                               retainPreviousOnUpdate: true)
-                        .frame(width: cardSize, height: cardSize)
-
-                    LinearGradient(colors: [.clear, .black.opacity(0.55)],
-                                   startPoint: .center, endPoint: .bottom)
-
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            // 🔴 v3.1.3：长歌单名改成跑马灯（与歌单页/榜单卡同一套横向滚动）
-                            MarqueeText(text: playlist.name, size: 13, weight: .semibold, color: .white)
-                            // 🔴 v3.1.14：这张歌单就是当前播放队列时，额外显示正在播放的歌曲名；
-                            //    副标题固定显示「N 首 · 总时长」（替换掉原来「我收藏的 / 宝藏歌曲收藏夹」这类没信息量的文案）。
-                            Text(statsText(playlist))
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(0.75))
-                                .lineLimit(1)
-                            if isThis, let cur = store.current {
-                                MarqueeText(text: "♪ \(cur.title)", size: 10.5, weight: .regular,
-                                            color: .white.opacity(0.9))
-                            }
-                        }
-                        // 右下角留出播放钮的位置
-                        Spacer(minLength: 36)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(10)
-                }
-                .frame(width: cardSize, height: cardSize)
-                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                .contentShape(Rectangle())
+        return Button {
+            Haptics.soft()
+            if isThis {
+                store.toggle()
+            } else {
+                Task { await play(playlist) }
             }
-            .buttonStyle(.plain)
-
-            // 🔴 v3.1.2：真正的播放钮（叠在导航链接上层，命中优先）
-            Button {
-                Haptics.soft()
-                if isThis {
-                    store.toggle()
-                } else {
-                    Task { await play(playlist) }
-                }
-            } label: {
-                // 🔴 v3.1.11：与顶部大卡完全同款 —— 播放中是**裸露的白色均衡器动态条**（不带任何圆圈底），
-                //    暂停时是白色实心圆 + 黑色播放三角。之前套了一层半透明白圆，看着像卡住的按钮。
+        } label: {
+            // 🔴 v3.1.11：与顶部大卡完全同款 —— 播放中是**裸露的白色均衡器动态条**（不带任何圆圈底），
+            //    暂停时是白色实心圆 + 黑色播放三角。之前套了一层半透明白圆，看着像卡住的按钮。
+            Group {
                 if playing {
                     EqualizerBars(isPlaying: true, color: .white, barWidth: 2, maxHeight: 13)
                         .frame(width: 28, height: 28)
-                        .contentShape(Circle())
                 } else {
                     Image(systemName: "play.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.black.opacity(0.75))
                         .frame(width: 28, height: 28)
                         .background(Circle().fill(Color.white.opacity(0.92)))
-                        .contentShape(Circle())
                 }
             }
-            .buttonStyle(PlayPulseButtonStyle())
-            // 🔴 v3.1.16：可视按钮 28pt，但点击区扩到 44pt —— 之前按钮太小，
-            //    手指偏一点就落到下面的卡片链接上，感觉「点了没反应、要点好几次」。
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .padding(-8)
-            .padding(9)
-            .zIndex(3)
         }
-        .frame(width: cardSize, height: cardSize)
+        .buttonStyle(PlayPulseButtonStyle())
+        .accessibilityLabel(playing ? "暂停" : "播放歌单")
     }
 
     /// 露在卡片右边缘的那半张黑胶（画在卡片下层）
