@@ -3894,25 +3894,17 @@ struct VinylDisc: View {
     /// 🔴 v3.2.4：歌单自定义封面（传了就优先画，不再联网 resolve）。
     var overrideImage: UIImage? = nil
 
-    /// 🔴 v3.2.3：改用 Core Animation 的 repeatForever 匀速旋转，彻底去掉 TimelineView。
-    ///    TimelineView 版本每秒要把「黑胶 + 中心封面 + 7 圈纹路 + 阴影」整棵子树重建 30 次，
-    ///    推荐页同时有 2~3 张唱片在转（加上均衡器条），滚动时主线程被这些重建拖住 → 卡顿。
-    ///    现在整盘旋转交给 GPU 做 transform 动画，音乐不停就一直转，SwiftUI 每秒 0 次重建。
-    @State private var spinning = false
-
+    /// 🔴 v3.2.5：旋转改由图层动画驱动（见 SpinningDisc）。
+    ///    v3.2.3 的 SwiftUI repeatForever 会因上层重绘被打断、从 0 度重来（用户实测
+    ///    「转一会又回正，一圈都转不到」），这里换成挂在下层图层上的无限动画。
     var body: some View {
         Group {
             if isSpinning {
-                discContent
-                    .drawingGroup(opaque: false, colorMode: .nonLinear)
-                    .rotationEffect(.degrees(spinning ? 360 : 0))
-                    .animation(.linear(duration: 24).repeatForever(autoreverses: false),
-                               value: spinning)
-                    // 先归零再起转：视图被复用/暂停恢复时，值没变化不会重新触发动画。
-                    .onAppear {
-                        spinning = false
-                        DispatchQueue.main.async { spinning = true }
-                    }
+                SpinningDisc(isSpinning: true, duration: 24, contentKey: spinContentKey) {
+                    // 先栅格化成一张纹理再转：每帧只剩一次纹理旋转，GPU 开销最低。
+                    discContent
+                        .drawingGroup(opaque: false, colorMode: .nonLinear)
+                }
             } else {
                 discContent
             }
@@ -3923,6 +3915,13 @@ struct VinylDisc: View {
         //    两张以上同时转就会拖慢滚动。旋转时直接不要阴影。
         .shadow(color: (!isSpinning && hasShadow) ? .black.opacity(0.18) : .clear,
                 radius: 6, y: 3)
+    }
+
+    /// 唱片内容指纹：封面 / 兜底底色 / 尺寸变化才需要重新灌入内容。
+    private var spinContentKey: String {
+        let art = coverURL?.absoluteString ?? ""
+        let overlay = overrideImage.map { String(ObjectIdentifier($0).hashValue) } ?? "-"
+        return "\(art)|\(fallbackKeys.joined(separator: ","))|\(seed)|\(Int(size))|\(overlay)|\(centerFallback == nil ? "c" : "d")"
     }
 
     private var discContent: some View {
