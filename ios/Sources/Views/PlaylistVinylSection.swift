@@ -413,6 +413,8 @@ struct PlaylistVinylSection: View {
     ///    现在：队列严格等于「除卡位之外的全部」，卡位换人时把旧卡位排到队尾。
     private func absorb(_ playlist: Playlist) {
         guard playlist.id != featureID else { return }
+        // 🔴 v3.3.1：只允许推当前分组里的歌单；残留的上一分组唱片不参与卡位/开播。
+        guard playlists.contains(where: { $0.id == playlist.id }) else { return }
         let oldCard = current
         var next = queue.filter { $0.id != playlist.id }
         // 旧卡位回到队尾（保持「能一直推下去」的循环），但绝不与当前卡位重复。

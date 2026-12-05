@@ -532,11 +532,12 @@ struct DiscoverView: View {
             }
         }
         // 🔴 v3.2.4：顶部 4 张卡的「闲时随机封面」。
-        //    数据一变就重挑一次；之后每 18 秒在**没播放**时换一张，播放中始终跟随当前歌。
+        //    数据一变就重挑一次；之后每 45 秒在**没播放**时换一张，播放中始终跟随当前歌。
+        // 🔴 v3.3.1：轮换间隔从 18 秒加长到 45 秒（用户反馈换图太快）。
         .task(id: entryPickKey) {
             refreshEntryPicks()
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 18_000_000_000)
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
                 if Task.isCancelled { break }
                 if !store.isPlaying { refreshEntryPicks() }
             }
@@ -1177,6 +1178,10 @@ struct DiscoverView: View {
                     songsProvider: { playlist in await self.fetchMyPlaylistSongs(playlist) },
                     onLongPress: { toggleMyPlaylistMode() }
                 )
+                // 🔴 v3.3.1：私藏⇄自建切换时强制重建板块 —— 否则队列/卡位这些 @State 会
+                //    保留上一分组的唱片，表现就是「切到自建，右边黑胶还是私藏那几张」，
+                //    推残留唱片时虽然能开播，但卡位在当前分组里找不到、卡片就一直停在第一张。
+                .id(showingOwn ? "own" : "fav")
             }
         }
     }
