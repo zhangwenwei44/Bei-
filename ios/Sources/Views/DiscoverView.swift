@@ -630,18 +630,32 @@ struct DiscoverView: View {
     private func playDailyEntry() {
         guard !dailySongs.isEmpty else { return }
         store.setQueueOrigin(id: "daily", title: "每日推荐")
-        store.play(dailySongs, startAt: 0)
+        // 🔴 v3.2.6：卡片上随机显示的那首歌就是点播放要唱的那首（用户反馈「显示一张、播的却是别的」）。
+        let start = entryPicks["daily"].flatMap { pick in
+            dailySongs.firstIndex { $0.id == pick.id }
+        } ?? 0
+        store.play(dailySongs, startAt: start)
         Haptics.soft()
     }
 
     private func playRankEntry(rankID: String, title: String) {
         Haptics.soft()
         Task { @MainActor in
-            let songs = (try? await KugouClient.shared.rankSongs(rankID: rankID, limit: 100))
+            var songs = (try? await KugouClient.shared.rankSongs(rankID: rankID, limit: 100))
                 ?? rankPreviewSongs[rankID] ?? []
             guard !songs.isEmpty else { return }
+            // 🔴 v3.2.6：同上，从卡片上显示的那首歌开始播。
+            //    榜单完整列表偶尔不含预览那一首（分页/换榜），此时把它插到队首，保证「看到的就唱到」。
+            var start = 0
+            if let pick = entryPicks[rankID] {
+                if let idx = songs.firstIndex(where: { $0.id == pick.id }) {
+                    start = idx
+                } else {
+                    songs.insert(pick, at: 0)
+                }
+            }
             store.setQueueOrigin(id: "feed:\(title)", title: title)
-            store.play(songs, startAt: 0)
+            store.play(songs, startAt: start)
         }
     }
 
