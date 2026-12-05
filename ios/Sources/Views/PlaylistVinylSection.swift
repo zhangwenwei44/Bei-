@@ -378,15 +378,18 @@ struct PlaylistVinylSection: View {
             .offset(x: -CGFloat(min(scrollIndex, max(0, queue.count - 1))) * step + drag)
             .animation(.spring(response: 0.32, dampingFraction: 0.82), value: scrollIndex)
             .simultaneousGesture(
-                DragGesture(minimumDistance: 8)
+                // 🔴 v3.3.0：判定阈值从 8pt/40pt 放宽到 4pt/6pt。
+                //    v3.2.9 之前「推一下」要滑动超过 40pt 才生效，手指稍一抖就只是
+                //    一条被丢弃的拖拽，同时 TapGesture 又被拖拽抢掉 —— 表现就是「怎么推都没反应」。
+                //    现在：只要手指横向动过 6pt 就当作推这一张，彻底不用「使劲甩」。
+                DragGesture(minimumDistance: 4)
                     .updating($drag) { value, state, _ in
                         state = value.translation.width
                     }
                     .onEnded { g in
                         let dx = g.translation.width
-                        // 🔴 v3.2.9：队列只剩一张时也要能推（之前 `count > 1` 直接吞掉手势，
-                        //    自建歌单只有两三张时表现就是「怎么推都没反应」）。
-                        guard abs(dx) > 40, !queue.isEmpty else { return }
+                        let dy = g.translation.height
+                        guard !queue.isEmpty, abs(dx) > 6, abs(dx) > abs(dy) else { return }
                         let steps = max(1, Int((abs(dx) / step).rounded()))
                         if dx < 0 {
                             let slot = min(scrollIndex, queue.count - 1)
