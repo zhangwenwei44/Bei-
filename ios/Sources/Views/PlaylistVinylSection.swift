@@ -69,12 +69,6 @@ struct PlaylistVinylSection: View {
                     }
                     .frame(width: cardSize, height: cardSize, alignment: .leading)
                     .zIndex(2)
-                    // 🔴 v3.2.4：长按卡位切换「私藏歌单 / 自建歌单」。
-                    //    用 simultaneousGesture：不能抢掉卡片的点按进详情、播放钮、推唱片手势。
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.5)
-                            .onEnded { _ in onLongPress?() }
-                    )
                 }
                 .frame(height: cardSize)
                 .padding(.horizontal, 16)
@@ -184,22 +178,46 @@ struct PlaylistVinylSection: View {
 
     // MARK: 卡片位
 
+    /// 🔴 v3.2.7：卡位不再用 NavigationLink —— 长按切换分组时，NavigationLink 的点击
+    ///    会在手指抬起时照常触发，导致「长按切换完直接进了某个歌单」。
+    ///    现在点按走 onTapGesture、长按走 onLongPressGesture，详情页用隐藏的
+    ///    NavigationLink(isActive:) 程序化推入，两种手势互不干扰。
+    @State private var openedPlaylist: Playlist?
+    /// 长按后的短暂冷却：避免抬手那一下又被当成点按。
+    @State private var suppressTap = false
+
     private func featureCard(_ playlist: Playlist) -> some View {
-        NavigationLink {
-            detail(playlist)
-        } label: {
-            cardBody(playlist)
-        }
-        .buttonStyle(.plain)
-        // 🔴 v3.1.17：播放钮改成 **叠在导航链接之上的 overlay**，而不是 ZStack 里的兄弟层。
-        //    之前 ZStack + zIndex 在小点击区/负 padding 下会被 NavigationLink 抢走命中，
-        //    手指按在按钮上却推开了歌单详情（用户说的「首次点播放误触播放列表」）。
-        //    overlay 天生位于上层，命中优先级稳定，按钮本身点击区 44pt。
-        .overlay(alignment: .bottomTrailing) {
-            playButton(playlist)
-                .padding(6)
-        }
-        .frame(width: cardSize, height: cardSize)
+        cardBody(playlist)
+            // 🔴 v3.1.17：播放钮改成 **叠在卡片之上的 overlay**，而不是 ZStack 里的兄弟层。
+            .overlay(alignment: .bottomTrailing) {
+                playButton(playlist)
+                    .padding(6)
+            }
+            .frame(width: cardSize, height: cardSize)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard !suppressTap else { suppressTap = false; return }
+                openedPlaylist = playlist
+            }
+            .onLongPressGesture(minimumDuration: 0.5) {
+                suppressTap = true
+                onLongPress?()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { suppressTap = false }
+            }
+            .background(
+                Group {
+                    if let target = openedPlaylist {
+                        NavigationLink(isActive: Binding(
+                            get: { openedPlaylist != nil },
+                            set: { if !$0 { openedPlaylist = nil } }
+                        )) {
+                            detail(target)
+                        } label: {
+                            EmptyView()
+                        }
+                    }
+                }
+            )
     }
 
     private func cardBody(_ playlist: Playlist) -> some View {

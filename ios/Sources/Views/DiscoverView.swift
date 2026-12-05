@@ -66,7 +66,8 @@ struct DiscoverView: View {
     @State private var myPlaylists: [Playlist] = []
     /// 🔴 v3.2.4：同一个账号下的「自建歌单」列表（isFav == false），长按卡片时切换过去。
     @State private var myOwnPlaylists: [Playlist] = []
-    @State private var myPlaylistShowsOwn = false
+    /// 🔴 v3.2.7：切到自建歌单后要记住 —— 之前是 @State，杀掉 App 重进又回到收藏歌单。
+    @AppStorage("aurora.myPlaylistShowsOwn") private var myPlaylistShowsOwn = false
     @State private var squarePage = 1
     @State private var squareTotal = 0
     @State private var isLoadingMore = false
