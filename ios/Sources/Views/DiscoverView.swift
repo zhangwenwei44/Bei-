@@ -66,8 +66,9 @@ struct DiscoverView: View {
     @State private var myPlaylists: [Playlist] = []
     /// 🔴 v3.2.4：同一个账号下的「自建歌单」列表（isFav == false），长按卡片时切换过去。
     @State private var myOwnPlaylists: [Playlist] = []
-    /// 🔴 v3.2.7：切到自建歌单后要记住 —— 之前是 @State，杀掉 App 重进又回到收藏歌单。
-    @AppStorage("aurora.myPlaylistShowsOwn") private var myPlaylistShowsOwn = false
+    /// 🔴 v3.3.6：卡位分组三态循环 —— 0 私藏歌单 / 1 自建歌单 / 2 收藏专辑。
+    /// 之前是 Bool 记「是否自建」，本轮加入收藏专辑分组后改成 Int 持久化。
+    @AppStorage("aurora.myPlaylistMode") private var myPlaylistMode: Int = 0
     @State private var squarePage = 1
     @State private var squareTotal = 0
     @State private var isLoadingMore = false
@@ -1058,6 +1059,8 @@ struct DiscoverView: View {
             recentlyPlayedSection
             // 🔴 v3.1.2：「我的歌单」（登录酷狗后展示收藏歌单，黑胶版式）放在新歌速递上面。
             myPlaylistSection
+            // 🔴 v3.3.6：私藏/自建歌单后面新增「收藏专辑」板块，展示本机收藏的专辑。
+            favAlbumSection
             // 🔴 v3.0.58：用户要求移除「新歌推荐」板块，把「新歌速递」提到这个位置。
             newExpressSection
             // 🔴 v3.0.28：新歌推荐下面新增「抖音热歌推荐」板块（短视频热歌榜）。
@@ -1160,13 +1163,27 @@ struct DiscoverView: View {
     /// 🔴 v3.1.3：标题改成「<酷狗昵称>的私藏歌单」，昵称取不到时退回「我的私藏歌单」。
     private var myPlaylistSection: some View {
         let nick = kugouAuth.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        // 🔴 v3.2.4：长按卡位在「收藏歌单 / 自建歌单」之间切换（用户要求）。
-        let showingOwn = myPlaylistShowsOwn && !myOwnPlaylists.isEmpty
-        let boxed = showingOwn ? myOwnPlaylists : myPlaylists
-        let kind = showingOwn ? "自建歌单" : "私藏歌单"
-        let sectionTitle = nick.isEmpty ? "我的\(kind)" : "\(nick)的\(kind)"
+        let albums = library.albumFavorites
+        let favEmpty = myPlaylists.isEmpty
+        let ownEmpty = myOwnPlaylists.isEmpty
+        let albumEmpty = albums.isEmpty
+        // 归一化：当前模式对应分组为空时回退到非空分组，避免整块变骨架。
+        var mode = myPlaylistMode
+        if mode == 1 && ownEmpty { mode = favEmpty ? 2 : 0 }
+        if mode == 2 && albumEmpty { mode = favEmpty ? 1 : 0 }
+        if mode == 0 && favEmpty { mode = ownEmpty ? 2 : 1 }
         return Group {
-            if !boxed.isEmpty {
+            if mode == 2 {
+                favAlbumBoard(
+                    title: nick.isEmpty ? "我的收藏专辑" : "\(nick)的收藏专辑",
+                    albums: albums,
+                    onLongPress: { cycleMyPlaylistMode() })
+                .id("album")
+            } else if !favEmpty || !ownEmpty {
+                let showingOwn = mode == 1
+                let boxed = showingOwn ? myOwnPlaylists : myPlaylists
+                let kind = showingOwn ? "自建歌单" : "私藏歌单"
+                let sectionTitle = nick.isEmpty ? "我的\(kind)" : "\(nick)的\(kind)"
                 PlaylistVinylSection(
                     title: sectionTitle,
                     playlists: boxed,
@@ -1176,7 +1193,7 @@ struct DiscoverView: View {
                                                     coverURL: playlist.coverURL?.absoluteString))
                     },
                     songsProvider: { playlist in await self.fetchMyPlaylistSongs(playlist) },
-                    onLongPress: { toggleMyPlaylistMode() }
+                    onLongPress: { cycleMyPlaylistMode() }
                 )
                 // 🔴 v3.3.1：私藏⇄自建切换时强制重建板块 —— 否则队列/卡位这些 @State 会
                 //    保留上一分组的唱片，表现就是「切到自建，右边黑胶还是私藏那几张」，
@@ -1186,17 +1203,66 @@ struct DiscoverView: View {
         }
     }
 
-    /// 长按卡片：收藏歌单 ⇄ 自建歌单。目标分组为空时不切（避免整块变骨架，看着像消失了）。
-    private func toggleMyPlaylistMode() {
-        let targetOwn = !myPlaylistShowsOwn
-        let target = targetOwn ? myOwnPlaylists : myPlaylists
-        Haptics.soft()
-        guard !target.isEmpty else {
-            Log.info("发现页", "歌单卡长按：目标分组为空（\(targetOwn ? "自建" : "收藏")），不切换")
-            return
+    /// 「收藏专辑」独立板块：放在私藏/自建歌单板块后面，展示本机收藏的专辑。
+    /// 当前卡位分组已经切到收藏专辑时不重复展示（歌单板块那一行即是）。
+    private var favAlbumSection: some View {
+        let albums = library.albumFavorites
+        return Group {
+            if !albums.isEmpty && myPlaylistMode != 2 {
+                favAlbumBoard(title: "收藏专辑", albums: albums, onLongPress: {})
+            }
         }
-        withAnimation(.easeInOut(duration: 0.2)) { myPlaylistShowsOwn = targetOwn }
-        Log.info("发现页", "歌单卡切换 → \(targetOwn ? "自建歌单 \(myOwnPlaylists.count) 个" : "收藏歌单 \(myPlaylists.count) 个")")
+    }
+
+    /// 收藏专辑横滑卡：封面 + 专辑名 + 歌手，点按进专辑详情；长按触发分组循环。
+    private func favAlbumBoard(title: String, albums: [Album], onLongPress: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader(title) { EmptyView() }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(albums) { album in
+                        NavigationLink {
+                            AlbumDetailView(album: album)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                CoverImage(url: album.coverURL,
+                                           fallbackKeys: album.albumID.isEmpty ? [] : ["al:\(album.albumID)"],
+                                           seed: album.name, size: 120, corner: 5)
+                                Text(album.name)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(AppStyle.primaryText)
+                                    .lineLimit(1)
+                                Text(album.artist)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(AppStyle.tertiaryText)
+                                    .lineLimit(1)
+                            }
+                            .frame(width: 120)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onLongPressGesture { onLongPress() }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    /// 长按卡片：私藏歌单 → 自建歌单 → 收藏专辑 → 私藏歌单。目标分组为空时跳过。
+    private func cycleMyPlaylistMode() {
+        let avail: [Int] = [0, 1, 2].filter { mode in
+            switch mode {
+            case 1: return !myOwnPlaylists.isEmpty
+            case 2: return !library.albumFavorites.isEmpty
+            default: return !myPlaylists.isEmpty
+            }
+        }
+        guard !avail.isEmpty else { return }
+        Haptics.soft()
+        let next = avail.first(where: { $0 > myPlaylistMode }) ?? avail[0]
+        withAnimation(.easeInOut(duration: 0.2)) { myPlaylistMode = next }
+        Log.info("发现页", "歌单卡分组循环 → \(next == 1 ? "自建歌单" : next == 2 ? "收藏专辑" : "私藏歌单")")
     }
 
     /// 我的歌单：listid 存在 id 的 "kugou-list:" 后面。
@@ -1267,8 +1333,8 @@ struct DiscoverView: View {
                      creatorName: "我创建的",
                      source: .kugou)
         }
-        // 当前正在显示自建、但自建也没了 → 退回收藏模式，避免板块整体消失。
-        if myPlaylistShowsOwn, myOwnPlaylists.isEmpty { myPlaylistShowsOwn = false }
+        // 当前正在显示自建，但自建也没了 → 退回私藏模式，避免板块整体消失。
+        if myPlaylistMode == 1, myOwnPlaylists.isEmpty { myPlaylistMode = 0 }
         Log.info("发现页", "我的歌单加载 \(myPlaylists.count)/\(lists.count) 个（收藏 \(favs.count) 个，自建 \(owns.count) 个）")
     }
 
