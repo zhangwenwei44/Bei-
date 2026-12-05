@@ -449,7 +449,10 @@ struct PlaylistVinylSection: View {
         if songs.isEmpty {
             songs = await songsProvider(playlist)
         }
-        songs = dedupForQueue(songs)
+        // 🔴 v3.3.4：歌单列表是倒序（后加入的在最前），详情页开播也是从列表第一首起。
+        //    这里和详情页保持同一倒序基准，否则发现页推歌单会从服务端正序第一首开始播，
+        //    听起来就像「不是从第一首开始放」。
+        songs = Array(dedupForQueue(songs).reversed())
         if songs.isEmpty {
             // 兜底：按歌单名搜一遍（接口偶发失败时也不至于点了完全没反应）
             songs = dedupForQueue((try? await KugouClient.shared.searchSongs(keyword: playlist.name, limit: 50)) ?? [])
