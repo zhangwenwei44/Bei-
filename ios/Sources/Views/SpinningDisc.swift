@@ -58,6 +58,14 @@ final class SpinningDiscView: UIView {
         host.view.frame = bounds
     }
 
+    /// 图层动画在「还没上屏」时添加有可能被系统丢掉；进窗口后再确认一次。
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, spinning else { return }
+        layer.removeAnimation(forKey: animationKey)
+        addSpinAnimation(duration: currentDuration)
+    }
+
     func setSpinning(_ on: Bool, duration: Double) {
         // 若已经在转且时长没变，什么都不做 —— 绝不能碰正在跑的图层动画。
         if on == spinning && duration == currentDuration { return }
@@ -65,6 +73,11 @@ final class SpinningDiscView: UIView {
         currentDuration = duration
         layer.removeAnimation(forKey: animationKey)
         guard on else { return }
+        addSpinAnimation(duration: duration)
+    }
+
+    private func addSpinAnimation(duration: Double) {
+        guard duration > 0 else { return }
         let anim = CABasicAnimation(keyPath: "transform.rotation.z")
         anim.fromValue = 0
         anim.toValue = CGFloat.pi * 2

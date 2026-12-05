@@ -39,6 +39,10 @@ struct PlaylistVinylSection: View {
     /// 🔴 v3.1.16：可见卡的歌曲顺手缓存一份。之前点播放要现场拉歌单接口（几秒没反应，
     ///    用户会连点好几次），现在点下去直接用缓存开播。
     @State private var songCache: [String: [Song]] = [:]
+    /// 🔴 v3.2.8：歌单的封面兜底键（首曲的 kg:/al: 键）。自建歌单服务端常常没有 pic，
+    ///    之前卡片只能拿 `playlist.id` 去查登记表，查不到就一直停在上一张图上
+    ///    （用户反馈「推别的歌单进来图片不会变」）。
+    @State private var coverKeys: [String: [String]] = [:]
 
     /// 视觉参数与「热门歌手专辑」完全一致
     private let cardSize: CGFloat = 148
@@ -101,6 +105,11 @@ struct PlaylistVinylSection: View {
             let total = songs.reduce(0.0) { $0 + max(0, $1.duration) }
             durations[id] = total
             storeSongsCache(songs, for: id)
+            // 🔴 v3.2.8：歌单没有自带封面时，用首曲封面顶上（卡片 / 黑胶中心都能出图）。
+            if let first = songs.first {
+                coverKeys[id] = first.coverFallbackKeys
+                CoverResolver.shared.bind(from: [first], to: [playlist.id])
+            }
             // 错峰：一张一张来，给主线程留出滚动/动画的余量。
             _ = try? await Task.sleep(nanoseconds: 600_000_000)
         }
@@ -222,6 +231,10 @@ struct PlaylistVinylSection: View {
 
     private func cardBody(_ playlist: Playlist) -> some View {
         let isThis = store.queueID == playlist.id
+        let custom = covers.image(for: Self.listID(playlist))
+        // 🔴 v3.2.8：这张歌单已经有「能出的图」（自带封面 / 自定义封面 / 首曲兜底键）时
+        //    才保留上一张过渡；什么都没有就别死守旧图，否则推了新歌单卡片还是老图片。
+        let hasKnownCover = custom != nil || playlist.coverURL != nil || coverKeys[playlist.id] != nil
         return ZStack(alignment: .bottom) {
             // 🔴 v3.1.7：修「黑胶卡片换卡时先闪一块白色才出图」。
             //    之前这里挂了 `.id(playlist.id)`，换卡位等于把 CoverImage 整个重建，
@@ -229,13 +242,13 @@ struct PlaylistVinylSection: View {
             //    现在去掉 .id，再开 retainPreviousOnUpdate：新封面上来前一直显示上一张，
             //    到位后淡入切换，中间不再有白块。
             CoverImage(url: playlist.coverURL,
-                       fallbackKeys: [playlist.id],
+                       fallbackKeys: coverKeys[playlist.id] ?? [playlist.id],
                        seed: playlist.name,
                        size: 300, corner: 5,
                        displayWidth: cardSize, displayHeight: cardSize,
                        hiRes: true,
-                       retainPreviousOnUpdate: true,
-                       overrideImage: covers.image(for: Self.listID(playlist)))
+                       retainPreviousOnUpdate: hasKnownCover,
+                       overrideImage: custom)
                 .frame(width: cardSize, height: cardSize)
 
             LinearGradient(colors: [.clear, .black.opacity(0.55)],
@@ -304,11 +317,12 @@ struct PlaylistVinylSection: View {
 
     /// 露在卡片右边缘的那半张黑胶（画在卡片下层）
     private var peekDisc: some View {
-        // 🔴 v3.1.3：卡位歌单正在播放时，这张唱片要跟着转（之前写死 false，只有专辑那张会转）。
-        let spinning = store.queueID == current?.id && store.isPlaying
+        // 🔴 v3.1.3：卡位歌单正在播放时，这张唱片要跟着转。
+        // 🔴 v3.2.8：判定放宽 —— 队列来源对不上、但当前播放的歌确实属于这张歌单（有缓存）时也转。
+        let spinning = currentIsPlaying
         return VinylDisc(size: discSize, isSpinning: spinning,
                   coverURL: current?.coverURL,
-                  fallbackKeys: current.map { [$0.id] } ?? [],
+                  fallbackKeys: current.map { coverKeys[$0.id] ?? [$0.id] } ?? [],
                   seed: current?.name ?? "playlist-peek",
                   hasShadow: false,
                   retainPrevious: true,
@@ -316,6 +330,14 @@ struct PlaylistVinylSection: View {
             .frame(width: discSize, height: discSize)
             .offset(x: cardSize - discSize + discPeek)
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: current?.id)
+    }
+
+    /// 卡位歌单是否「正在播放」：队列来源命中，或当前这首歌确实属于它（已缓存过歌曲）。
+    private var currentIsPlaying: Bool {
+        guard store.isPlaying, let cur = current else { return false }
+        if store.queueID == cur.id { return true }
+        guard let playing = store.current, let cached = songCache[cur.id] else { return false }
+        return cached.contains { $0.id == playing.id }
     }
 
     // MARK: 黑胶列
@@ -327,7 +349,7 @@ struct PlaylistVinylSection: View {
                 ForEach(queue) { playlist in
                     VinylDisc(size: discSize, isSpinning: false,
                               coverURL: playlist.coverURL,
-                              fallbackKeys: [playlist.id],
+                              fallbackKeys: coverKeys[playlist.id] ?? [playlist.id],
                               seed: playlist.name,
                               hasShadow: false,
                               overrideImage: covers.image(for: Self.listID(playlist)))
