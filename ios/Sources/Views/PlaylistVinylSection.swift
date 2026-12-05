@@ -84,6 +84,23 @@ struct PlaylistVinylSection: View {
         .task(id: visibleDurationKey) {
             await loadVisibleDurations()
         }
+        // 🔴 v3.3.3：详情链接挂在板块根部（与发现页 pendingArtist 同款可用写法），
+        //    不能嵌进卡片的条件分支里 —— 那样链接在点开瞬间才进入层级，active 绑定
+        //    先触发了，导航会被丢掉（表现就是点封面进不去列表）。
+        .background(
+            NavigationLink(
+                isActive: Binding(
+                    get: { openedPlaylist != nil },
+                    set: { if !$0 { openedPlaylist = nil } }
+                )
+            ) {
+                if let target = openedPlaylist {
+                    detail(target)
+                }
+            } label: {
+                EmptyView()
+            }
+        )
     }
 
     /// 可见卡片的 id 串（卡位 + 队列前两位）。变化时重新触发一次时长加载。
@@ -187,26 +204,28 @@ struct PlaylistVinylSection: View {
 
     // MARK: 卡片位
 
+    /// 待推入详情页的歌单（由根部隐藏 NavigationLink 响应）。
+    @State private var openedPlaylist: Playlist?
+    /// 长按后的短暂冷却：避免抬手那一下又被当成点按进详情。
+    @State private var suppressTap = false
+
     private func featureCard(_ playlist: Playlist) -> some View {
-        // 🔴 v3.3.2：改回 NavigationLink 直接包住卡片（和推荐页其它歌单卡同一套可用写法）。
-        //    v3.2.7 起用「onTapGesture + 隐藏 NavigationLink(isActive:)」程序化推入，
-        //    实测隐藏链接在 iOS 上推不出详情页（点卡片进不去歌曲列表）。
-        //    长按只挂 onLongPressGesture 切分组，链接只响应点按，两者互不干扰。
-        NavigationLink {
-            detail(playlist)
-        } label: {
-            cardBody(playlist)
-                .overlay(alignment: .bottomTrailing) {
-                    playButton(playlist)
-                        .padding(6)
-                }
-                .frame(width: cardSize, height: cardSize)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onLongPressGesture(minimumDuration: 0.5) {
-            onLongPress?()
-        }
+        cardBody(playlist)
+            .overlay(alignment: .bottomTrailing) {
+                playButton(playlist)
+                    .padding(6)
+            }
+            .frame(width: cardSize, height: cardSize)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard !suppressTap else { suppressTap = false; return }
+                openedPlaylist = playlist
+            }
+            .onLongPressGesture(minimumDuration: 0.5) {
+                suppressTap = true
+                onLongPress?()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { suppressTap = false }
+            }
     }
 
     private func cardBody(_ playlist: Playlist) -> some View {

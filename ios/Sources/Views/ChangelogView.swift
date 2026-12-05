@@ -132,6 +132,9 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(version: "3.3.3", date: "2026-12-05", items: [
+            "修复长按卡位会误进歌曲列表：点按进详情、长按切分组，手势重新分开；详情链接挂在板块根部确保能推入",
+        ]),
         Entry(version: "3.3.2", date: "2026-12-05", items: [
             "修「点歌单卡片封面进不去歌曲列表」：卡片改回 NavigationLink 直接推入详情页（之前隐藏链接在 iOS 上推不出页面）",
         ]),
