@@ -393,7 +393,7 @@ struct SearchView: View {
                             //    详情接口慢时就表现成「点收藏卡死」。同级 Button 自己吃掉触点。
                             HStack(spacing: 0) {
                                 NavigationLink {
-                                    AlbumDetailView(album: album)
+                                    SearchAlbumDetailView(album: album)
                                 } label: {
                                     HStack(spacing: 14) {
                                         CoverImage(url: album.coverURL,

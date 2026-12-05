@@ -951,7 +951,7 @@ private struct KugouLibraryPage: View {
             ForEach(albums) { album in
                 HStack(spacing: 0) {
                     NavigationLink {
-                        AlbumDetailView(album: album)
+                        SearchAlbumDetailView(album: album)
                     } label: {
                         HStack(spacing: 12) {
                             CoverImage(url: album.coverURL,

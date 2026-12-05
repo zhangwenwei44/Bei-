@@ -300,6 +300,165 @@ struct SearchPlaylistDetailView: View {
     }
 }
 
+/// 🔴 v3.3.8：搜索 / 收藏专辑点进来的轻量专辑详情 —— 与 SearchPlaylistDetailView 同款
+/// 普通 ScrollView + 10 秒硬超时，避开沉浸式大容器（亮度探针 / UIKit 浮层 / 手势接管）
+/// 在弱网或老机型上整页冻住的问题。
+struct SearchAlbumDetailView: View {
+    let album: Album
+
+    @EnvironmentObject private var store: PlayerStore
+    @ObservedObject private var library = LibraryStore.shared
+    @State private var songs: [Song] = []
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                header
+                if isLoading {
+                    LoadingRow().padding(.top, 20)
+                } else if let errorMessage, songs.isEmpty {
+                    EmptyStateView(icon: "exclamationmark.triangle",
+                                   title: "专辑加载失败",
+                                   message: errorMessage)
+                        .frame(minHeight: 260)
+                } else if songs.isEmpty {
+                    EmptyStateView(icon: "music.note.list",
+                                   title: "专辑里还没有歌曲",
+                                   message: "可能这个专辑在酷狗上的信息较少")
+                        .frame(minHeight: 260)
+                } else {
+                    ForEach(songs) { song in
+                        SongRow(song: song,
+                                isCurrent: store.current?.id == song.id,
+                                isPlaying: store.isPlaying,
+                                artistFontSize: 11,
+                                onPlay: { play(song) })
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                        Divider()
+                            .padding(.leading, 80)
+                            .padding(.trailing, 16)
+                    }
+                }
+            }
+        }
+        .background(AppStyle.background)
+        .navigationTitle(album.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .kugouNavigationBarBackground()
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    _ = library.toggleAlbumFavorite(album)
+                    Haptics.light()
+                } label: {
+                    Image(systemName: library.isAlbumFavorite(album) ? "heart.fill" : "heart")
+                        .foregroundStyle(library.isAlbumFavorite(album) ? AppStyle.like : AppStyle.tertiaryText)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { playAll() } label: {
+                    Image(systemName: "play.fill")
+                }
+                .disabled(songs.isEmpty)
+            }
+        }
+        .task { await load() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            CoverImage(url: album.coverURL,
+                       fallbackKeys: album.albumID.isEmpty ? [] : ["al:\(album.albumID)"],
+                       seed: album.name, size: 120, corner: 8,
+                       displayWidth: 88, displayHeight: 88)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(album.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(AppStyle.primaryText)
+                    .lineLimit(2)
+                Text(album.artist)
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppStyle.secondaryText)
+                    .lineLimit(1)
+                Text(songs.isEmpty ? (isLoading ? "正在加载…" : "暂无歌曲") : "\(songs.count) 首")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppStyle.tertiaryText)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
+    }
+
+    private func play(_ song: Song) {
+        guard let index = songs.firstIndex(where: { $0.id == song.id }) else { return }
+        store.setQueueOrigin(id: album.id, title: album.name)
+        store.play(songs, startAt: index)
+        Haptics.soft()
+    }
+
+    private func playAll() {
+        guard !songs.isEmpty else { return }
+        store.setQueueOrigin(id: album.id, title: album.name)
+        store.play(songs, startAt: 0)
+        Haptics.light()
+    }
+
+    @MainActor private func load() async {
+        guard songs.isEmpty else { return }
+        isLoading = true
+        defer { isLoading = false }
+        let fetched = await Self.fetchWithTimeout(album: album)
+        guard !Task.isCancelled else { return }
+        if let fetched {
+            songs = fetched
+            if fetched.isEmpty { errorMessage = "专辑里没找到相关歌曲" }
+        } else {
+            errorMessage = "加载超时，请稍后重试。"
+        }
+    }
+
+    /// 取专辑歌曲 + 硬超时：谁先完成用谁，超时直接返回 nil（不会把页面永远挂在转圈上）。
+    private static func fetchWithTimeout(album: Album) async -> [Song]? {
+        await withTaskGroup(of: [Song]?.self) { group in
+            group.addTask { await resolveSongs(album: album) }
+            group.addTask {
+                _ = try? await Task.sleep(nanoseconds: 10_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private static func resolveSongs(album: Album) async -> [Song] {
+        let leadArtist = album.artist.components(separatedBy: CharacterSet(charactersIn: "、/,")).first?
+            .trimmingCharacters(in: .whitespaces) ?? album.artist
+        let keyword = "\(leadArtist) \(album.name)"
+        async let p1 = try? await KugouClient.shared.searchSongs(keyword: keyword, page: 1)
+        async let p2 = try? await KugouClient.shared.searchSongs(keyword: keyword, page: 2)
+        var found: [Song] = []
+        found.append(contentsOf: await p1 ?? [])
+        found.append(contentsOf: await p2 ?? [])
+        var seen = Set<String>()
+        found = found.filter { seen.insert($0.id).inserted }
+        if !album.albumID.isEmpty {
+            let filtered = found.filter { $0.kugouAlbumID == album.albumID }
+            return filtered.isEmpty ? found : filtered
+        }
+        let filtered = found.filter {
+            let songAlbum = $0.album.trimmingCharacters(in: .whitespaces)
+            return !songAlbum.isEmpty && songAlbum.localizedCaseInsensitiveContains(album.name)
+        }
+        return filtered.isEmpty ? found : filtered
+    }
+}
+
 /// 歌单详情：在线歌单加载曲目，本地歌单直接展示。
 struct PlaylistDetailView: View {
     let playlist: Playlist
