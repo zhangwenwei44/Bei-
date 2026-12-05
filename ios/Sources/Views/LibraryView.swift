@@ -361,6 +361,7 @@ private struct CardTextShadow: ViewModifier {
 private enum KugouSection: String, CaseIterable, Identifiable {
     case created = "自建歌单"
     case fav = "收藏歌单"
+    case album = "收藏专辑"
     // 🔴 2026-11-18：用户要求我的音乐页「下载歌曲」分段显示名改成「我的音乐」。
     //    rawValue 仍保留 "下载歌曲" 作为 case 标识（内部判断不变），只改展示文案 title。
     case download = "下载歌曲"
@@ -799,6 +800,8 @@ private struct KugouLibraryPage: View {
                     createdSection
                 case .fav:
                     favSection
+                case .album:
+                    albumSection
                 case .download:
                     downloadSection
                 }
@@ -932,6 +935,54 @@ private struct KugouLibraryPage: View {
                     playlistRow(playlist)
                     Divider().padding(.leading, 82)
                 }
+            }
+        }
+    }
+
+    /// 🔴 v3.3.7：「收藏专辑」板块 —— 展示本机收藏的专辑，点卡进专辑详情，行尾爱心取消收藏。
+    @ViewBuilder
+    private var albumSection: some View {
+        let albums = library.albumFavorites
+        if albums.isEmpty {
+            EmptyStateView(icon: "heart",
+                           title: "还没有收藏专辑",
+                           message: "在搜索里点专辑右侧的爱心，收藏的专辑会显示在这里").padding(.top, 40)
+        } else {
+            ForEach(albums) { album in
+                HStack(spacing: 0) {
+                    NavigationLink {
+                        AlbumDetailView(album: album)
+                    } label: {
+                        HStack(spacing: 12) {
+                            CoverImage(url: album.coverURL,
+                                       fallbackKeys: album.albumID.isEmpty ? [] : ["al:\(album.albumID)"],
+                                       seed: album.name, size: 56, corner: 5)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(album.name)
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(AppStyle.primaryText).lineLimit(1)
+                                Text(album.artist)
+                                    .font(.system(size: 12)).foregroundStyle(AppStyle.tertiaryText)
+                            }
+                            Spacer()
+                        }
+                        .padding(.leading, 16).padding(.vertical, 10).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        _ = library.toggleAlbumFavorite(album)
+                        Haptics.light()
+                    } label: {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(AppStyle.like)
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 10)
+                }
+                Divider().padding(.leading, 82)
             }
         }
     }

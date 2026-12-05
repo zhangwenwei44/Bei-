@@ -388,36 +388,36 @@ struct SearchView: View {
 
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(results.albums) { album in
-                            NavigationLink {
-                                AlbumDetailView(album: album)
-                            } label: {
-                                HStack(spacing: 14) {
-                                    CoverImage(url: album.coverURL,
-                                               fallbackKeys: album.albumID.isEmpty ? [] : ["al:\(album.albumID)"],
-                                               seed: album.name, size: 56, corner: 5)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(album.name)
-                                            .font(.system(size: 15, weight: .medium))
-                                            .foregroundStyle(AppStyle.primaryText)
-                                            .lineLimit(2)
-                                        Text(album.artist)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(AppStyle.secondaryText)
-                                            .lineLimit(1)
+                            // 🔴 v3.3.7：爱心按钮放在 NavigationLink 外面（同级兄弟），和歌单行同款 ——
+                            //    之前 overlay 盖在链接上，点爱心的触点仍会被链接吞掉、连带跳进专辑详情，
+                            //    详情接口慢时就表现成「点收藏卡死」。同级 Button 自己吃掉触点。
+                            HStack(spacing: 0) {
+                                NavigationLink {
+                                    AlbumDetailView(album: album)
+                                } label: {
+                                    HStack(spacing: 14) {
+                                        CoverImage(url: album.coverURL,
+                                                   fallbackKeys: album.albumID.isEmpty ? [] : ["al:\(album.albumID)"],
+                                                   seed: album.name, size: 56, corner: 5)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(album.name)
+                                                .font(.system(size: 15, weight: .medium))
+                                                .foregroundStyle(AppStyle.primaryText)
+                                                .lineLimit(2)
+                                            Text(album.artist)
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(AppStyle.secondaryText)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
                                     }
-                                    Spacer()
+                                    .padding(.leading, 16)
+                                    .padding(.vertical, 12)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(AppStyle.surface.opacity(0.5))
-                                .cornerRadius(10)
-                            }
-                            .buttonStyle(.plain)
-                            // 🔴 v3.3.5：爱心改成 overlay 盖住在行尾 —— 之前它在链接 label 内部，
-                            //    点爱心的触点会被 NavigationLink 当成整行点按，连带跳进专辑详情；
-                            //    详情接口慢时就表现成「点收藏卡死」。overlay 的 Button 自己吃掉触点，不再触发链接。
-                            .overlay(alignment: .trailing) {
+                                .buttonStyle(.plain)
+
                                 Button {
                                     _ = library.toggleAlbumFavorite(album)
                                     Haptics.light()
@@ -430,6 +430,8 @@ struct SearchView: View {
                                 .buttonStyle(.plain)
                                 .padding(.trailing, 12)
                             }
+                            .background(AppStyle.surface.opacity(0.5))
+                            .cornerRadius(10)
                             .padding(.horizontal, 12)
                         }
                     }
