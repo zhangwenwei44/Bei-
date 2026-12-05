@@ -406,16 +406,6 @@ struct SearchView: View {
                                             .lineLimit(1)
                                     }
                                     Spacer()
-                                    Button {
-                                        _ = library.toggleAlbumFavorite(album)
-                                        Haptics.light()
-                                    } label: {
-                                        Image(systemName: library.isAlbumFavorite(album) ? "heart.fill" : "heart")
-                                            .font(.system(size: 16))
-                                            .foregroundStyle(library.isAlbumFavorite(album) ? AppStyle.like : AppStyle.tertiaryText)
-                                            .frame(width: 36, height: 36)
-                                    }
-                                    .buttonStyle(.plain)
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
@@ -424,6 +414,22 @@ struct SearchView: View {
                                 .cornerRadius(10)
                             }
                             .buttonStyle(.plain)
+                            // 🔴 v3.3.5：爱心改成 overlay 盖住在行尾 —— 之前它在链接 label 内部，
+                            //    点爱心的触点会被 NavigationLink 当成整行点按，连带跳进专辑详情；
+                            //    详情接口慢时就表现成「点收藏卡死」。overlay 的 Button 自己吃掉触点，不再触发链接。
+                            .overlay(alignment: .trailing) {
+                                Button {
+                                    _ = library.toggleAlbumFavorite(album)
+                                    Haptics.light()
+                                } label: {
+                                    Image(systemName: library.isAlbumFavorite(album) ? "heart.fill" : "heart")
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(library.isAlbumFavorite(album) ? AppStyle.like : AppStyle.tertiaryText)
+                                        .frame(width: 36, height: 36)
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.trailing, 12)
+                            }
                             .padding(.horizontal, 12)
                         }
                     }

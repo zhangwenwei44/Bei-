@@ -27,6 +27,9 @@ struct PlaylistVinylSection: View {
 
     /// 卡位上的那张（nil = 还没初始化，用列表第一张）
     @State private var featureID: String?
+    /// 🔴 v3.3.5：上次退出前卡位歌单的 id，冷启动恢复用（queueID 在部分入口是 feed: 前缀，
+    ///    靠它匹配不到歌单时，用这个持久化的卡位 id 把上次那张恢复到卡位）。
+    @AppStorage("aurora.vinyl.featureID") private var restoredFeatureID: String?
     /// 右侧黑胶列 = 待推队列（推过的排到队尾循环）
     @State private var queue: [Playlist] = []
     @GestureState private var drag: CGFloat = 0
@@ -183,22 +186,29 @@ struct PlaylistVinylSection: View {
     private func sync() {
         guard let first = playlists.first else {
             featureID = nil
+            restoredFeatureID = nil
             queue = []
             scrollIndex = 0
             return
         }
+        var target: String?
         if let featureID, playlists.contains(where: { $0.id == featureID }) {
-            // 保留用户已经推到卡位的那张，队列按「除了它之外的全部」重建
-            queue = playlists.filter { $0.id != featureID }
-        } else if let playing = playlists.first(where: { $0.id == store.queueID }) {
-            // 🔴 v3.1.16：切到别的页面再回来，@State 被销毁重建，卡位会回到第一张，
-            //    看起来就像「播放断了、唱片也不转了」。这里优先让正在播放的那张占住卡位。
-            featureID = playing.id
-            queue = playlists.filter { $0.id != playing.id }
+            // 保留用户已经推到卡位的那张
+            target = featureID
+        } else if let restored = restoredFeatureID,
+                  playlists.contains(where: { $0.id == restored }) {
+            // 🔴 v3.3.5：冷启动 @State 已丢，先按上次退出前持久化的卡位歌单恢复。
+            target = restored
+        } else if let playing = playlists.first(where: { $0.id == store.queueID })
+                    ?? playlists.first(where: { !store.queueTitle.isEmpty && $0.name == store.queueTitle }) {
+            // 正在播放的那张占住卡位；queueID 对不上时用队列标题（歌单名）再兜一次。
+            target = playing.id
         } else {
-            featureID = first.id
-            queue = Array(playlists.dropFirst())
+            target = first.id
         }
+        featureID = target
+        restoredFeatureID = target
+        queue = playlists.filter { $0.id != target }
         scrollIndex = min(scrollIndex, max(0, queue.count - 1))
     }
 
