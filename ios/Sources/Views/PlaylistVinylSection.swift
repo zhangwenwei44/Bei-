@@ -384,7 +384,9 @@ struct PlaylistVinylSection: View {
                     }
                     .onEnded { g in
                         let dx = g.translation.width
-                        guard abs(dx) > 40, queue.count > 1 else { return }
+                        // 🔴 v3.2.9：队列只剩一张时也要能推（之前 `count > 1` 直接吞掉手势，
+                        //    自建歌单只有两三张时表现就是「怎么推都没反应」）。
+                        guard abs(dx) > 40, !queue.isEmpty else { return }
                         let steps = max(1, Int((abs(dx) / step).rounded()))
                         if dx < 0 {
                             let slot = min(scrollIndex, queue.count - 1)
@@ -400,18 +402,27 @@ struct PlaylistVinylSection: View {
         .clipped()
     }
 
-    /// 把一张歌单吸进卡位：队列里把它移到队尾（不删除），所以能一直推下去。
-    /// 🔴 v3.1.5：推入后立刻播放这张歌单（之前只换卡位图、不播歌，
-    ///    用户反馈「推进来的黑胶不会播放插入的歌单歌曲」）。
+    /// 把一张歌单吸进卡位：被点的那张上位，原卡位排到队尾继续循环。
+    /// 🔴 v3.1.5：推入后立刻播放这张歌单（之前只换卡位图、不播歌）。
+    /// 🔴 v3.2.9：修「推了别的唱片，卡片还停在第一张、歌也不换」——
+    ///    旧实现把被推的那张 append 到队尾，导致队列里同时存在「卡位歌单」和它自己，
+    ///    队列只剩一张时还会因为 `queue.count > 1` 的拖拽守卫直接不响应。
+    ///    现在：队列严格等于「除卡位之外的全部」，卡位换人时把旧卡位排到队尾。
     private func absorb(_ playlist: Playlist) {
-        guard let idx = queue.firstIndex(where: { $0.id == playlist.id }) else { return }
-        queue.remove(at: idx)
-        queue.append(playlist)
+        guard playlist.id != featureID else { return }
+        let oldCard = current
+        var next = queue.filter { $0.id != playlist.id }
+        // 旧卡位回到队尾（保持「能一直推下去」的循环），但绝不与当前卡位重复。
+        if let oldCard, !next.contains(where: { $0.id == oldCard.id }) {
+            next.append(oldCard)
+        }
+        queue = next
         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
             featureID = playlist.id
         }
-        scrollIndex = min(scrollIndex, max(0, queue.count - 1))
+        scrollIndex = 0
         Haptics.soft()
+        Log.info("发现页", "卡位换成「\(playlist.name)」，队列 \(queue.count) 张")
         // 已经在播放这张歌单时不要再触发 play()（那会变成暂停），只有在它还不是当前队列时才取歌开播。
         if store.queueID != playlist.id || store.queue.isEmpty {
             Task { await play(playlist) }
