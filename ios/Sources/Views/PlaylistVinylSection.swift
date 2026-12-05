@@ -200,7 +200,7 @@ struct PlaylistVinylSection: View {
             // 🔴 v3.3.5：冷启动 @State 已丢，先按上次退出前持久化的卡位歌单恢复。
             target = restored
         } else if let playing = playlists.first(where: { $0.id == store.queueID })
-                    ?? playlists.first(where: { !store.queueTitle.isEmpty && $0.name == store.queueTitle }) {
+                    ?? playlists.first(where: { !(store.queueTitle?.isEmpty ?? true) && $0.name == store.queueTitle }) {
             // 正在播放的那张占住卡位；queueID 对不上时用队列标题（歌单名）再兜一次。
             target = playing.id
         } else {
