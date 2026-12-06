@@ -524,7 +524,7 @@ struct PlaylistVinylSection: View {
 }
 
 /// 🔴 v3.1.7：歌单卡播放钮的按压动效（按下缩小回弹），替代 .plain。
-private struct PlayPulseButtonStyle: ButtonStyle {
+struct PlayPulseButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.88 : 1)

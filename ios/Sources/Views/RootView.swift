@@ -249,6 +249,8 @@ private struct MainTabs: View {
     @Binding var isExpanded: Bool
 
     @State private var tab: Tab = .discover
+    /// 🔴 2026-12-06：下载已关闭，点任意下载入口全局弹提示。
+    @State private var showDownloadLock = false
 
     init(store: PlayerStore, isExpanded: Binding<Bool>) {
         self.store = store
@@ -282,6 +284,14 @@ private struct MainTabs: View {
         //    presenter 每次都真正 present 到当前 topmost（播放页或 TabView），不会卡死。
         .onReceive(NotificationCenter.default.publisher(for: .auroraShowKugouLogin)) { _ in
             KugouLoginPresenter.shared.present()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .auroraDownloadDisabled)) { _ in
+            showDownloadLock = true
+        }
+        .alert("提示", isPresented: $showDownloadLock) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("本应用不提供下载")
         }
         .tint(AppStyle.tabBarSelected)
         // 🔴 头像兜底：已登录但本地没存头像的存量用户（二维码登录响应没给、

@@ -2126,6 +2126,8 @@ extension Notification.Name {
     /// 🔴 2026-11-22(五)：任意页面收藏状态变化（增/删），object = song.id。
     ///    PlayerStore 收到后刷新当前歌的 isLiked，解决「收藏列表取消了、播放页/迷你条红心还亮」。
     static let auroraFavoriteDidChange = Notification.Name("aurora.favoriteDidChange")
+    /// 🔴 2026-12-06：下载功能已关闭，任意入口点下载后全局弹「本应用不提供下载」。
+    static let auroraDownloadDisabled = Notification.Name("aurora.downloadDisabled")
 }
 
 // MARK: - 大歌单后台补齐的上屏门闩

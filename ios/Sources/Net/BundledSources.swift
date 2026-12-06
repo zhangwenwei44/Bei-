@@ -23,31 +23,9 @@ enum BundledSources {
 
     /// 随包发布、已确认许可的脚本。
     ///
-    /// 🔴 2026-11-18：按用户要求，移除原来的 2 个内置音源（星澜聚合音源 0_xinglan.js、
-    ///    洛雪音源6 luoxue.js），换成用户提供的「星海音乐源」v3.2.20
-    ///    （文件名 0_gaopin.js，GDAPI 聚合 + ChKSz，作者 万去了了/科学大魔王）。
-    ///    列表里这类音源按序号显示「默认音源1」「默认音源2」，不暴露脚本文案。
-    /// 🔴 2026-11-25：用户要求再加一个「默认音源2」—— 洛雪音源6(2).js
-    ///    （脚本头 @name K×H测试 v1.7.17，MIT，多源聚合 + 多链路回退）。
-    ///    文件名用 1_kxh.js（不能用 luoxue，那个名字在 retiredScriptNames 里被硬拦），
-    ///    显示名不能叫「洛雪音源6」（legacyBundledNames 会在启动时把它清掉）。
-    ///    文件名字典序决定列表顺序：0_gaopin = 默认音源1，1_kxh = 默认音源2。
-    private static let known: [Preset] = [
-        Preset(scriptName: "0_gaopin",
-              displayName: "星海高品音源",
-              version: "v3.2.20",
-              author: "万去了了 / 科学大魔王",
-              license: "仅供学习交流",
-              homepage: "https://zddyr.top/",
-              notes: "GDAPI 聚合 + ChKSz，全平台支持 24bit FLAC，酷狗/QQ/网易最高母带"),
-        Preset(scriptName: "1_kxh",
-              displayName: "默认音源2",
-              version: "v1.7.17",
-              author: "HYW & Koneko",
-              license: "MIT",
-              homepage: "https://github.com/Miao-moe",
-              notes: "K×H测试：网易云/QQ/酷我/酷狗/咪咕 多源聚合，支持全音质档位与自动降级")
-    ]
+    /// 🔴 2026-12-06：用户要求把两个默认自带音源全部移除 —— 不再注册任何内置音源，
+    ///    设备上已装过的旧内置音源在启动时按下面的 legacyBundledNames / retiredScriptNames 清掉。
+    private static let known: [Preset] = []
 
     /// 历史上随包发过的音源。设备上已经装过的要在启动时清掉，
     /// 否则包里删了、用户列表里还留着一堆失效音源。
@@ -60,6 +38,11 @@ enum BundledSources {
         // 🔴 2026-11-18：原来的 2 个内置音源按用户要求移除，老用户升级后自动清掉。
         "星澜聚合音源",
         "洛雪音源6",
+        // 🔴 2026-12-06：本轮移除的两个默认自带音源（0_gaopin / 1_kxh）。
+        "星海高品音源",
+        "星海高品",
+        "默认音源1",
+        "默认音源2",
     ]
 
     /// 已下架、**永远不要再注册**的脚本文件名。
@@ -76,6 +59,9 @@ enum BundledSources {
         //    防止 CI 从旧 Release tarball 解包后又被重新注册。
         "0_xinglan",
         "luoxue",
+        // 🔴 2026-12-06：本轮移除的两个默认自带音源脚本文件名，按文件名硬拦。
+        "0_gaopin",
+        "1_kxh",
     ]
 
     /// 包里所有能读到的音源脚本（含本地放的）。

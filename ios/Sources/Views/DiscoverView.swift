@@ -1174,10 +1174,13 @@ struct DiscoverView: View {
         if mode == 0 && favEmpty { mode = ownEmpty ? 2 : 1 }
         return Group {
             if mode == 2 {
-                favAlbumBoard(
+                AlbumVinylSection(
                     title: nick.isEmpty ? "我的收藏专辑" : "\(nick)的收藏专辑",
                     albums: albums,
-                    onLongPress: { cycleMyPlaylistMode() })
+                    detail: { AnyView(SearchAlbumDetailView(album: $0)) },
+                    songsProvider: { await self.fetchAlbumSongs($0) },
+                    onLongPress: { cycleMyPlaylistMode() }
+                )
                 .id("album")
             } else if !favEmpty || !ownEmpty {
                 let showingOwn = mode == 1
@@ -1209,42 +1212,13 @@ struct DiscoverView: View {
         let albums = library.albumFavorites
         return Group {
             if !albums.isEmpty && myPlaylistMode != 2 {
-                favAlbumBoard(title: "收藏专辑", albums: albums, onLongPress: {})
-            }
-        }
-    }
-
-    /// 收藏专辑横滑卡：封面 + 专辑名 + 歌手，点按进专辑详情；长按触发分组循环。
-    private func favAlbumBoard(title: String, albums: [Album], onLongPress: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionHeader(title) { EmptyView() }
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
-                    ForEach(albums) { album in
-                        NavigationLink {
-                            AlbumDetailView(album: album)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                CoverImage(url: album.coverURL,
-                                           fallbackKeys: album.albumID.isEmpty ? [] : ["al:\(album.albumID)"],
-                                           seed: album.name, size: 120, corner: 5)
-                                Text(album.name)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(AppStyle.primaryText)
-                                    .lineLimit(1)
-                                Text(album.artist)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(AppStyle.tertiaryText)
-                                    .lineLimit(1)
-                            }
-                            .frame(width: 120)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .onLongPressGesture { onLongPress() }
-                    }
-                }
-                .padding(.horizontal, 16)
+                AlbumVinylSection(
+                    title: "收藏专辑",
+                    albums: albums,
+                    detail: { AnyView(SearchAlbumDetailView(album: $0)) },
+                    songsProvider: { await self.fetchAlbumSongs($0) },
+                    onLongPress: {}
+                )
             }
         }
     }
@@ -1278,6 +1252,29 @@ struct DiscoverView: View {
             Log.warn("发现页", "我的歌单「\(playlist.name)」取歌失败：\(error.localizedDescription)")
             return []
         }
+    }
+
+    /// 收藏专辑黑胶卡位的取歌：与轻量专辑详情同一套解析规则（专辑ID 精确匹配，否则专辑名模糊匹配）。
+    private func fetchAlbumSongs(_ album: Album) async -> [Song] {
+        let leadArtist = album.artist.components(separatedBy: CharacterSet(charactersIn: "、/,")).first?
+            .trimmingCharacters(in: .whitespaces) ?? album.artist
+        let keyword = "\(leadArtist) \(album.name)"
+        async let p1 = try? await KugouClient.shared.searchSongs(keyword: keyword, page: 1)
+        async let p2 = try? await KugouClient.shared.searchSongs(keyword: keyword, page: 2)
+        var found: [Song] = []
+        found.append(contentsOf: await p1 ?? [])
+        found.append(contentsOf: await p2 ?? [])
+        var seen = Set<String>()
+        found = found.filter { seen.insert($0.id).inserted }
+        if !album.albumID.isEmpty {
+            let filtered = found.filter { $0.kugouAlbumID == album.albumID }
+            return filtered.isEmpty ? found : filtered
+        }
+        let filtered = found.filter {
+            let songAlbum = $0.album.trimmingCharacters(in: .whitespaces)
+            return !songAlbum.isEmpty && songAlbum.localizedCaseInsensitiveContains(album.name)
+        }
+        return filtered.isEmpty ? found : filtered
     }
 
     /// 登录后拉一次用户的收藏歌单（自建歌单不进推荐流，只看收藏）。
