@@ -159,6 +159,46 @@ final class KugouLoginPresenter {
     }
 }
 
+/// 🔴 2026-12-06：下载关闭提示的 UIKit 呈现器。
+///
+/// 不能用挂在 TabView 上的 SwiftUI `.alert`：播放页是 UIKit 全屏 present 盖在
+/// TabView 之上，根节点的 alert 被遮住弹不出来（与登录 sheet 同一类问题）。
+/// 这里直接走到最顶层 VC 弹 `UIAlertController`，播放页展开时也能盖在上面。
+final class LockNoticePresenter {
+    static let shared = LockNoticePresenter()
+    private weak var currentAlert: UIViewController?
+    private init() {}
+
+    private var mainWindow: UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { w in
+                let s = w.screen.bounds
+                return w.bounds.width > 0
+                    && abs(w.bounds.width - s.width) < 1
+                    && abs(w.bounds.height - s.height) < 1
+            }
+    }
+
+    func showDownloadDisabled() {
+        // 已经有一个提示在显示 → 不重复叠。
+        if let alert = currentAlert, alert.presentingViewController != nil { return }
+        guard let root = mainWindow?.rootViewController else { return }
+        var top = root
+        while let presented = top.presentedViewController { top = presented }
+        // top 正在转场（presented 非空）→ 延后一拍再试。
+        guard top.presentedViewController == nil else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { LockNoticePresenter.shared.showDownloadDisabled() }
+            return
+        }
+        let alert = UIAlertController(title: "提示", message: "本应用不提供下载", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
+        currentAlert = alert
+        top.present(alert, animated: true, completion: nil)
+    }
+}
+
 /// 🔴 2026-11-22(六)：从播放页「歌手名」进入歌手主页的呈现器。
 ///
 /// 播放页本身是 UIKit 全屏 present 的（盖在 TabView 上），SwiftUI sheet / NavigationLink
@@ -249,8 +289,6 @@ private struct MainTabs: View {
     @Binding var isExpanded: Bool
 
     @State private var tab: Tab = .discover
-    /// 🔴 2026-12-06：下载已关闭，点任意下载入口全局弹提示。
-    @State private var showDownloadLock = false
 
     init(store: PlayerStore, isExpanded: Binding<Bool>) {
         self.store = store
@@ -286,12 +324,7 @@ private struct MainTabs: View {
             KugouLoginPresenter.shared.present()
         }
         .onReceive(NotificationCenter.default.publisher(for: .auroraDownloadDisabled)) { _ in
-            showDownloadLock = true
-        }
-        .alert("提示", isPresented: $showDownloadLock) {
-            Button("知道了", role: .cancel) {}
-        } message: {
-            Text("本应用不提供下载")
+            LockNoticePresenter.shared.showDownloadDisabled()
         }
         .tint(AppStyle.tabBarSelected)
         // 🔴 头像兜底：已登录但本地没存头像的存量用户（二维码登录响应没给、

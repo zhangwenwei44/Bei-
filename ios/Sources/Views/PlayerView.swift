@@ -4040,14 +4040,8 @@ struct KugouLyricsPage: View {
             flash("已经在下载列表里了")
             return
         }
-        Task {
-            do {
-                _ = try await DownloadManager.shared.download(song)
-                await MainActor.run { flash("下载完成") }
-            } catch {
-                await MainActor.run { flash(error.localizedDescription) }
-            }
-        }
+        // 🔴 2026-12-06：下载功能关闭，直接全局弹窗提示，不走真实下载。
+        NotificationCenter.default.post(name: .auroraDownloadDisabled, object: nil)
     }
 
     // MARK: 进度条（🔴 2026-11-16：与竖屏沉浸式播放页完全同款）
