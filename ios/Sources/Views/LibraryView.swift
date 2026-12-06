@@ -2128,6 +2128,8 @@ extension Notification.Name {
     static let auroraFavoriteDidChange = Notification.Name("aurora.favoriteDidChange")
     /// 🔴 2026-12-06：下载功能已关闭，任意入口点下载后全局弹「本应用不提供下载」。
     static let auroraDownloadDisabled = Notification.Name("aurora.downloadDisabled")
+    /// 🔴 2026-12-06：没有可用音源，播放解析失败后全局弹窗提示，不再一首接一首跳。
+    static let auroraNoUsableSource = Notification.Name("aurora.noUsableSource")
 }
 
 // MARK: - 大歌单后台补齐的上屏门闩

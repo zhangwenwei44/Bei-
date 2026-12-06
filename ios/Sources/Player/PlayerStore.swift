@@ -772,6 +772,13 @@ final class PlayerStore: ObservableObject {
                     self.playbackError = "这首歌暂时无法播放，自动跳下一首"
                     self.player.pause()
                     self.isPlaying = false
+                    // 🔴 v3.3.11：一个可用音源都没配置时，不再一首接一首跳，
+                    //    直接弹窗提示「无法播放，无可用音源」并停下。
+                    if SourceStore.shared.enabledSources.isEmpty {
+                        self.playbackError = "无法播放，无可用音源"
+                        NotificationCenter.default.post(name: .auroraNoUsableSource, object: nil)
+                        return
+                    }
                     // 🔴 v2.9.8：解析失败统一走「自动跳过」逻辑
                     // （含单曲循环 / 单曲队列 / 连续失败上限三重保护，见 skipToNextAfterFailure）
                     if autoplay {

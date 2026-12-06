@@ -788,7 +788,9 @@ struct ArtistDetailView: View {
                 VStack(spacing: 0) {
                     ForEach(albums) { album in
                         NavigationLink {
-                            AlbumDetailView(album: album)
+                            // 🔴 v3.3.11：专辑详情走轻量列表页（10s 硬超时），避免沉浸式大容器
+                            //    在弱网/老机型上整页冻住闪退。
+                            SearchAlbumDetailView(album: album)
                         } label: {
                             HStack(spacing: 14) {
                                 CoverImage(

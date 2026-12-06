@@ -1930,7 +1930,7 @@ struct DiscoverView: View {
         }
     }
 
-    /// 横滑「歌单行」分区：标题 + ▶免费听 + 右上更多；下面按每 3 首切成一张卡横滑。
+    /// 横滑「歌单行」分区：标题 + ▶播放全部 + 右上更多；下面按每 3 首切成一张卡横滑。
     /// 🔴 v3.0.55：返回类型擦除为 AnyView，避免横排行组件加深 recommendContent 的类型树。
     private func songListSection(title: String,
                                  songs: [Song],
@@ -1951,7 +1951,7 @@ struct DiscoverView: View {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "play.fill").font(.system(size: 10, weight: .bold))
-                        Text("免费听").font(.system(size: 12, weight: .medium))
+                        Text("播放全部").font(.system(size: 12, weight: .medium))
                     }
                     .foregroundStyle(AppStyle.primaryText)
                     .padding(.horizontal, 11).padding(.vertical, 5)

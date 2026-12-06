@@ -191,6 +191,8 @@ struct SearchPlaylistDetailView: View {
                     }
                 }
             }
+            // 🔴 v3.3.11：详情页在导航栈内，底部迷你播放条盖在列表上，补底内边距。
+            .padding(.bottom, 90)
         }
         .background(AppStyle.background)
         .navigationTitle(playlist.name)
@@ -343,6 +345,9 @@ struct SearchAlbumDetailView: View {
                     }
                 }
             }
+            // 🔴 v3.3.11：详情页在导航栈内，底部迷你播放条盖在列表上，
+            //    补一块底内边距，保证最后一首歌能完整滚出来。
+            .padding(.bottom, 90)
         }
         .background(AppStyle.background)
         .navigationTitle(album.name)

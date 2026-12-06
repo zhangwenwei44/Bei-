@@ -159,13 +159,13 @@ final class KugouLoginPresenter {
     }
 }
 
-/// 🔴 2026-12-06：下载关闭提示的 UIKit 呈现器。
+/// 🔴 2026-12-06：全局提示弹窗的 UIKit 呈现器（下载关闭 / 无可用音源等）。
 ///
 /// 不能用挂在 TabView 上的 SwiftUI `.alert`：播放页是 UIKit 全屏 present 盖在
 /// TabView 之上，根节点的 alert 被遮住弹不出来（与登录 sheet 同一类问题）。
 /// 这里直接走到最顶层 VC 弹 `UIAlertController`，播放页展开时也能盖在上面。
-final class LockNoticePresenter {
-    static let shared = LockNoticePresenter()
+final class NoticePresenter {
+    static let shared = NoticePresenter()
     private weak var currentAlert: UIViewController?
     private init() {}
 
@@ -182,6 +182,14 @@ final class LockNoticePresenter {
     }
 
     func showDownloadDisabled() {
+        show(title: "提示", message: "本应用不提供下载")
+    }
+
+    func showNoUsableSource() {
+        show(title: "无法播放", message: "暂无可用音源，请先在设置里添加音源")
+    }
+
+    func show(title: String, message: String) {
         // 已经有一个提示在显示 → 不重复叠。
         if let alert = currentAlert, alert.presentingViewController != nil { return }
         guard let root = mainWindow?.rootViewController else { return }
@@ -189,10 +197,10 @@ final class LockNoticePresenter {
         while let presented = top.presentedViewController { top = presented }
         // top 正在转场（presented 非空）→ 延后一拍再试。
         guard top.presentedViewController == nil else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { LockNoticePresenter.shared.showDownloadDisabled() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NoticePresenter.shared.show(title: title, message: message) }
             return
         }
-        let alert = UIAlertController(title: "提示", message: "本应用不提供下载", preferredStyle: .alert)
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
         currentAlert = alert
         top.present(alert, animated: true, completion: nil)
@@ -324,7 +332,10 @@ private struct MainTabs: View {
             KugouLoginPresenter.shared.present()
         }
         .onReceive(NotificationCenter.default.publisher(for: .auroraDownloadDisabled)) { _ in
-            LockNoticePresenter.shared.showDownloadDisabled()
+            NoticePresenter.shared.showDownloadDisabled()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .auroraNoUsableSource)) { _ in
+            NoticePresenter.shared.showNoUsableSource()
         }
         .tint(AppStyle.tabBarSelected)
         // 🔴 头像兜底：已登录但本地没存头像的存量用户（二维码登录响应没给、
