@@ -94,6 +94,37 @@ struct Album: Identifiable, Hashable, Codable {
         self.coverURL = coverURL
         self.albumID = albumID
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, artist, coverURL, albumID
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // 容错：单条记录里某个字段（尤其旧数据里的封面链接）损坏时，
+        // 不能让整批收藏专辑解码失败、启动后整块变空。
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "专辑"
+        artist = (try? c.decodeIfPresent(String.self, forKey: .artist)) ?? ""
+        albumID = (try? c.decodeIfPresent(String.self, forKey: .albumID)) ?? ""
+        if let urlString = try? c.decodeIfPresent(String.self, forKey: .coverURL),
+           let url = URL(string: urlString) {
+            coverURL = url
+        } else if let url = try? c.decodeIfPresent(URL.self, forKey: .coverURL) {
+            coverURL = url
+        } else {
+            coverURL = nil
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(artist, forKey: .artist)
+        try c.encode(albumID, forKey: .albumID)
+        try c.encodeIfPresent(coverURL, forKey: .coverURL)
+    }
 }
 
 /// 搜索结果聚合。

@@ -116,6 +116,13 @@ final class LibraryStore: ObservableObject {
         history = Self.load([Song].self, key: key("history")) ?? []
         playlists = Self.load([UserPlaylist].self, key: key("playlists")) ?? []
         albumFavorites = Self.load([Album].self, key: key("albumFavorites")) ?? []
+        // 🔴 v3.3.16：主记录解码为空时，回退到冗余备份，避免一次坏数据导致收藏专辑整块丢失。
+        if albumFavorites.isEmpty,
+           let backup = Self.load([Album].self, key: key("albumFavorites") + ".backup"),
+           !backup.isEmpty {
+            albumFavorites = backup
+            persistAlbumFavorites()
+        }
         artistFavorites = Self.load([Artist].self, key: key("artistFavorites")) ?? []
         songCache = Self.load([String: Song].self, key: key("songTable")) ?? [:]
         indexAll()
@@ -141,6 +148,12 @@ final class LibraryStore: ObservableObject {
         } catch {
             Log.error("曲库", "写 \(key) 失败：\(error.localizedDescription)")
         }
+    }
+
+    /// 收藏专辑同时写主记录与冗余备份，主记录损坏时启动可从备份恢复。
+    private func persistAlbumFavorites() {
+        persist(albumFavorites, key: key("albumFavorites"))
+        persist(albumFavorites, key: key("albumFavorites") + ".backup")
     }
 
     /// 收藏 / 下载 / 本地 / 听过的歌都登记进歌曲表，保证歌单能还原曲目。
@@ -560,11 +573,11 @@ final class LibraryStore: ObservableObject {
     func toggleAlbumFavorite(_ album: Album) -> Bool {
         if let index = albumFavorites.firstIndex(where: { $0.id == album.id }) {
             albumFavorites.remove(at: index)
-            persist(albumFavorites, key: key("albumFavorites"))
+            persistAlbumFavorites()
             return false
         }
         albumFavorites.insert(album, at: 0)
-        persist(albumFavorites, key: key("albumFavorites"))
+        persistAlbumFavorites()
         // 🔴 v3.3.14：收藏专辑只登记本地/云端专辑收藏，不再把专辑里的歌曲
         //    镜像写进酷狗「默认收藏」歌单（用户反馈不该连带收藏歌曲）。
         return true
@@ -648,7 +661,7 @@ final class LibraryStore: ObservableObject {
             }
         }
         persist(favorites, key: key("favorites"))
-        persist(albumFavorites, key: key("albumFavorites"))
+        persistAlbumFavorites()
         persist(playlists, key: key("playlists"))
         Log.info("备份", "恢复完成 favorites=\(favorites.count) playlists=\(playlists.count) songCache=\(songCache.count)")
     }
@@ -678,7 +691,7 @@ final class LibraryStore: ObservableObject {
         let addedAlbums = remoteAlbums.filter { !existingAlbumIDs.contains($0.id) }
         if !addedAlbums.isEmpty {
             albumFavorites = addedAlbums + albumFavorites
-            persist(albumFavorites, key: key("albumFavorites"))
+            persistAlbumFavorites()
             changed = true
         }
 

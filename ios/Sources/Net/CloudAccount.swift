@@ -221,6 +221,11 @@ final class CloudAccount: ObservableObject {
             await MainActor.run {
                 syncState = .done("已从云端恢复 \(remoteFavs.count) 首收藏")
             }
+            // 本地有收藏但云端为空（旧版本没推上去 / 远端表后建）时，拉取后回推一次补齐，
+            // 保证收藏专辑在登录账号后能从云端找回。upsert 幂等，不会产生重复行。
+            if LibraryStore.shared.albumFavorites.isEmpty == false, remoteAlbums.isEmpty {
+                Task { await self.pushToCloud() }
+            }
         } catch {
             await MainActor.run { syncState = .failed(CloudAccount.localizedCloudError(error)) }
         }
