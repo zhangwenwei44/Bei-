@@ -8,8 +8,7 @@ struct ProfileView: View {
     @ObservedObject private var sourceStore = SourceStore.shared
     @ObservedObject private var library = LibraryStore.shared
     @ObservedObject private var kugouAuth = KugouAuth.shared
-    // 🔴 v2.9.8：Aurora 云账号（Supabase 邮件注册/登录 + 收藏歌单同步）
-    @ObservedObject private var cloud = CloudAccount.shared
+    // 🔴 v3.3.17：Aurora 云账号（Supabase）服务器已下线，相关登录/同步入口移除。
     // 🔴 v2.9.0：一机一码授权状态
     @ObservedObject private var license = SessionVault.shared
     /// 订阅迷你播放条可见性，只为在播放时给设置列表底部留出安全间距（见下方 List 的 bottom padding）。
@@ -56,13 +55,6 @@ struct ProfileView: View {
         }
         return types
     }()
-    // 🔴 v2.9.8：云账号输入框
-    @State private var cloudEmail = ""
-    @State private var cloudPassword = ""
-    @State private var cloudError: String? = nil
-    // 🔴 v2.9.8：未登录时云账号默认折叠（只留一行入口，点开才显示登录框）
-    @State private var cloudExpanded = false
-    @State private var cloudSignedInExpanded = false  // 🔴 登录后云账号区默认折叠，点开才展开
 
     var body: some View {
         List {
@@ -137,140 +129,6 @@ struct ProfileView: View {
                     .foregroundStyle(AppStyle.tertiaryText)
             }
 
-            // MARK: Aurora 云账号（Supabase）—— 邮箱登录 + 收藏歌单同步
-            Section {
-                if cloud.isSignedIn {
-                    // 🔴 用户要求：登录后云账号区改为可折叠（DisclosureGroup）。
-                    DisclosureGroup(isExpanded: $cloudSignedInExpanded) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if let email = cloud.userEmail {
-                                Text(email)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(AppStyle.secondaryText)
-                            }
-                            // 🔴 2026-11-13：解锁码生成器的可见入口全部移除，
-                            //    只保留「版本」连点 7 次的隐藏入口（实验室里也不再放）。
-                            Button {
-                                sheet = .banner
-                            } label: {
-                                Text("实验室")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 9)
-                                    .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 8))
-                                    .foregroundStyle(AppStyle.primaryText)
-                            }
-                            .buttonStyle(.plain)
-                            Button {
-                                Task {
-                                    do { try await cloud.signOut() }
-                                    catch { cloudError = CloudAccount.localizedCloudError(error) }
-                                }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                                        .font(.system(size: 14, weight: .medium))
-                                    Text("退出登录")
-                                        .font(.system(size: 14, weight: .medium))
-                                }
-                                .foregroundStyle(.red)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
-                                .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            LucideIcon(icon: .cloud, size: 18, color: AppStyle.primaryText)
-                            Text("Aurora 云账号")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(AppStyle.primaryText)
-                            Spacer()
-                            if cloud.isBusy {
-                                ProgressView().controlSize(.small)
-                            }
-                        }
-                    }
-                } else {
-                    VStack(spacing: 10) {
-                        // 🔴 v2.9.8：未登录时默认折叠 —— 只留一行入口，
-                        // 点一下才展开邮箱/密码输入框，设置页不再被登录框占满。
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                cloudExpanded.toggle()
-                            }
-                            cloudError = nil
-                        } label: {
-                            HStack(spacing: 10) {
-                                LucideIcon(icon: .cloud, size: 18, color: AppStyle.accent)
-                                Text("登录云账号")
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(AppStyle.primaryText)
-                                Spacer()
-                                if cloud.isBusy {
-                                    ProgressView().controlSize(.small)
-                                }
-                                Text("未登录")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(AppStyle.tertiaryText)
-                                LucideIcon(icon: .chevronRight, size: 12, color: AppStyle.tertiaryText)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(AppStyle.tertiaryText)
-                                    .rotationEffect(.degrees(cloudExpanded ? 90 : 0))
-                            }
-                            .padding(.vertical, 2)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        if cloudExpanded {
-                            TextField("邮箱", text: $cloudEmail)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.emailAddress)
-                                .textContentType(.emailAddress)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 8))
-                            SecureField("密码", text: $cloudPassword)
-                                .textContentType(.password)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 8))
-                            if let err = cloudError {
-                                Text(err)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.red)
-                            }
-                            HStack(spacing: 12) {
-                                Button {
-                                    cloudError = nil
-                                    Task {
-                                        do {
-                                            try await cloud.signIn(email: cloudEmail, password: cloudPassword)
-                                        } catch { cloudError = CloudAccount.localizedCloudError(error) }
-                                    }
-                                } label: {
-                                    Text("登录")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 10)
-                                        .background(AppStyle.accent, in: RoundedRectangle(cornerRadius: 8))
-                                        .foregroundStyle(.white)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            } header: {
-                headerText("Aurora 云账号")
-            }             footer: {
-                Text("登录 Aurora 云账号后，收藏和自建歌单会保存到云端、跨设备恢复。与酷狗账号相互独立。")
-                    .font(.system(size: 11))
-                    .foregroundStyle(AppStyle.tertiaryText)
-            }
 
             Section {
                 NavigationLink {

@@ -61,8 +61,10 @@ struct AuroraMusicApp: App {
             Log.info("启动", "恢复用户 \(user) 的数据")
         }
 
+        // 🔴 v3.3.17：Aurora 云账号（Supabase）服务器已下线，不再启动云端会话 / 收藏歌单专辑同步。
+
         // 🔴 v2.9.8：恢复 Aurora 云账号会话（Supabase），有会话会自动拉取云端收藏/歌单
-        CloudAccount.shared.configure()
+        // CloudAccount.shared.configure()
 
         // 🔴 启动即检测音源健康：后台跑，绿点=可用 / 红点=无用，不影响启动速度
         Task { await SourceHealth.shared.checkStale() }

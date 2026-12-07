@@ -86,34 +86,11 @@ final class CloudAccount: ObservableObject {
 
     // MARK: 初始化
 
-    /// 在 App 启动时调用一次。未配置时仅打日志，云功能保持关闭。
+    /// 在 App 启动时调用一次。
+    /// 🔴 v3.3.17：Supabase 云端服务器已下线，这里不再建立会话 / 订阅本地变更回推，
+    ///    收藏、歌单、专辑只保存在本机；类与属性保留仅为兼容既有引用（管理员判断等）。
     func configure() {
-        guard SupabaseConfig.isConfigured else {
-            Log.warn("云端", "Supabase 未配置（请填写 SupabaseConfig.url / anonKey）")
-            return
-        }
-        guard client == nil else { return }
-        let client = SupabaseClient(
-            supabaseURL: URL(string: SupabaseConfig.url)!,
-            supabaseKey: SupabaseConfig.anonKey
-        )
-        self.client = client
-        observeLocalChanges()
-        // 监听登录态变化：启动时若本地有会话会自动触发 INITIAL_SESSION，
-        // 登录 / 登出 / token 刷新都会走这里。
-        // CloudAccount 是单例（shared 永生），这里强捕获 self 不会产生循环引用问题。
-        Task { [self] in
-            _ = await client.auth.onAuthStateChange { [self] _, session in
-                Task { @MainActor in
-                    if let session {
-                        self.apply(session: session)
-                        Task { await self.pullFromCloud() }
-                    } else {
-                        self.clearSession()
-                    }
-                }
-            }
-        }
+        return
     }
 
     // MARK: 会话

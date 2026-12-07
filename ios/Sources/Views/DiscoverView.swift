@@ -6,8 +6,6 @@ struct DiscoverView: View {
     @EnvironmentObject private var store: PlayerStore
     @ObservedObject private var library = LibraryStore.shared
     @ObservedObject private var kugouAuth = KugouAuth.shared
-    /// 🔴 v2.9.11：云账号（=管理员）登录后，主页右上角酷狗账号上方显示「管理员」标识
-    @ObservedObject private var cloud = CloudAccount.shared
     @State private var feed = DiscoverFeed()
     @State private var isLoading = false
     /// 🔴 v3.1.6：本页是否已经做过首次强制加载。之后重新进入本页不再 force 重拉，
@@ -384,10 +382,6 @@ struct DiscoverView: View {
     private var accountStatusBadge: some View {
         if kugouAuth.isLoggedIn {
             SourceStatusBadge()
-        } else if cloud.isSignedIn {
-            Text("管理员")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(AppStyle.accent)
         }
     }
 
