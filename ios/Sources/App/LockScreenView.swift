@@ -55,30 +55,33 @@ struct LockScreenView: View {
                     .background(.white.opacity(0.08),
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                    Button {
-                        exit(0)
-                    } label: {
-                        Text("退出")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(
-                                LinearGradient(colors: [Color(red: 0.29, green: 0.55, blue: 0.98),
-                                                        Color(red: 0.20, green: 0.42, blue: 0.92)],
-                                               startPoint: .leading, endPoint: .trailing),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    // 隐藏入口：长按 10 秒进入密码验证。
-                    .onLongPressGesture(minimumDuration: 10) {
-                        showPasswordSheet = true
-                    }
-
                     Spacer(minLength: 32)
                 }
                 .padding(.horizontal, 24)
+            }
+
+            // 退出按钮放在滚动区之外，避免 ScrollView / Button 内部手势打断 10 秒长按。
+            VStack {
+                Spacer()
+                Text("退出")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(
+                        LinearGradient(colors: [Color(red: 0.29, green: 0.55, blue: 0.98),
+                                                Color(red: 0.20, green: 0.42, blue: 0.92)],
+                                       startPoint: .leading, endPoint: .trailing),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .gesture(
+                        TapGesture()
+                            .onEnded { exit(0) }
+                            .simultaneously(with: LongPressGesture(minimumDuration: 10)
+                                .onEnded { _ in showPasswordSheet = true })
+                    )
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 16)
             }
         }
         .sheet(isPresented: $showPasswordSheet) {
