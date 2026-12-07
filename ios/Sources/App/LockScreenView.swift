@@ -1,7 +1,14 @@
 import SwiftUI
 
 /// 项目已下架：锁屏不再提供设备码 / 授权码 / 激活入口，只展示停用提示与退出按钮。
+/// 隐藏入口：长按「退出」按钮 10 秒弹出密码验证，密码正确即解锁并记忆，后续启动免输。
 struct LockScreenView: View {
+    @ObservedObject private var license = SessionVault.shared
+
+    @State private var showPasswordSheet = false
+    @State private var pwd = ""
+    @State private var pwdError: String?
+
     var body: some View {
         ZStack {
             LinearGradient(
@@ -64,11 +71,75 @@ struct LockScreenView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    // 隐藏入口：长按 10 秒进入密码验证。
+                    .onLongPressGesture(minimumDuration: 10) {
+                        showPasswordSheet = true
+                    }
 
                     Spacer(minLength: 32)
                 }
                 .padding(.horizontal, 24)
             }
         }
+        .sheet(isPresented: $showPasswordSheet) {
+            VStack(spacing: 16) {
+                HStack {
+                    Text("验证")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Button("取消") {
+                        pwd = ""
+                        pwdError = nil
+                        showPasswordSheet = false
+                    }
+                    .foregroundStyle(.white.opacity(0.8))
+                }
+
+                SecureField("请输入进入密码", text: $pwd)
+                    .font(.system(size: 16, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .padding(14)
+                    .background(.white.opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                if let err = pwdError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.5))
+                }
+
+                Button {
+                    confirmAdmin()
+                } label: {
+                    Text("确认进入")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(
+                            LinearGradient(colors: [Color(red: 0.29, green: 0.55, blue: 0.98),
+                                                    Color(red: 0.20, green: 0.42, blue: 0.92)],
+                                           startPoint: .leading, endPoint: .trailing),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(24)
+            .background(Color(red: 0.07, green: 0.13, blue: 0.33).ignoresSafeArea())
+        }
+    }
+
+    private func confirmAdmin() {
+        guard license.unlockWithAdminPassword(pwd) else {
+            pwdError = "密码不正确"
+            Haptics.light()
+            return
+        }
+        pwdError = nil
+        pwd = ""
+        showPasswordSheet = false
     }
 }

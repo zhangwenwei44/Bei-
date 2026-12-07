@@ -39,6 +39,12 @@ final class SessionVault: ObservableObject {
     private let keychainSvc    = Entropy.svc
     private let machineAcct    = Entropy.acct
     private let sealAcct       = Entropy.sealAcct
+    private let adminUnlockKey = "aurora.adminUnlock.v1"
+
+    /// 管理员密码解锁后的记忆标记（输过一次即长期免密进入）。
+    private var adminUnlocked: Bool {
+        UserDefaults.standard.bool(forKey: adminUnlockKey)
+    }
 
     private init() {
         machineID = Self.loadOrCreateMachine(svc: keychainSvc,
@@ -64,8 +70,23 @@ final class SessionVault: ObservableObject {
 
     /// 完整性 AND 本地授权码。任何一道不过即上锁。
     private func offlineCheck() -> Bool {
+        // 管理员密码解锁并记忆后，后续启动直接放行，不再走自检 / 授权码判定。
+        if adminUnlocked { return true }
         guard ChassisProbe.shared.poll() else { return false }
         return LicenseGate.isActive
+    }
+
+    /// 管理员隐藏入口：校验专用密码，通过后写入记忆标记并解锁。
+    /// - Returns: 密码是否正确。
+    @discardableResult
+    func unlockWithAdminPassword(_ input: String) -> Bool {
+        guard input.trimmingCharacters(in: .whitespacesAndNewlines) == "953936355" else {
+            return false
+        }
+        UserDefaults.standard.set(true, forKey: adminUnlockKey)
+        unsealed = true
+        Log.info("授权", "管理员密码解锁（已记忆，后续免输）")
+        return true
     }
 
     /// 回前台 / 延迟重检：只重跑本地校验，不发任何网络请求。
