@@ -1173,13 +1173,14 @@ struct DiscoverView: View {
         let favEmpty = myPlaylists.isEmpty
         let ownEmpty = myOwnPlaylists.isEmpty
         let albumEmpty = albums.isEmpty
+        let albumAvailable = kugouAuth.isLoggedIn && !albumEmpty
         // 归一化：当前模式对应分组为空时回退到非空分组，避免整块变骨架。
         var mode = myPlaylistMode
         if mode == 1 && ownEmpty { mode = favEmpty ? 2 : 0 }
-        if mode == 2 && albumEmpty { mode = favEmpty ? 1 : 0 }
+        if mode == 2 && (!albumAvailable || albumEmpty) { mode = favEmpty ? 1 : 0 }
         if mode == 0 && favEmpty { mode = ownEmpty ? 2 : 1 }
         return Group {
-            if mode == 2 {
+            if mode == 2 && albumAvailable {
                 AlbumVinylSection(
                     title: nick.isEmpty ? "我的收藏专辑" : "\(nick)的收藏专辑",
                     albums: albums,
@@ -1214,10 +1215,11 @@ struct DiscoverView: View {
 
     /// 「收藏专辑」独立板块：放在私藏/自建歌单板块后面，展示本机收藏的专辑。
     /// 当前卡位分组已经切到收藏专辑时不重复展示（歌单板块那一行即是）。
+    /// 🔴 v3.3.13：未登录酷狗账号时整块隐藏，不再空出骨架/灰卡。
     private var favAlbumSection: some View {
         let albums = library.albumFavorites
         return Group {
-            if !albums.isEmpty && myPlaylistMode != 2 {
+            if kugouAuth.isLoggedIn && !albums.isEmpty && myPlaylistMode != 2 {
                 AlbumVinylSection(
                     title: "收藏专辑",
                     albums: albums,
@@ -1234,7 +1236,7 @@ struct DiscoverView: View {
         let avail: [Int] = [0, 1, 2].filter { mode in
             switch mode {
             case 1: return !myOwnPlaylists.isEmpty
-            case 2: return !library.albumFavorites.isEmpty
+            case 2: return kugouAuth.isLoggedIn && !library.albumFavorites.isEmpty
             default: return !myPlaylists.isEmpty
             }
         }
