@@ -243,7 +243,7 @@ struct DiscoverView: View {
             .onChange(of: artistQuery) { _ in refreshArtistGroups() }
             // 🔴 v3.1.8：刚开始没登录 / 登录态恢复时，补拉一次私藏歌单，避免板块整块不出现。
             .onChange(of: kugouAuth.isLoggedIn) { logged in
-                if logged { Task { await loadMyPlaylists(force: true) } }
+                if logged { Task { await loadMyPlaylists(force: true); await refreshAlbumMirror() } }
             }
             // 🔴 v3.1.12：在任何页面收藏 / 取消收藏 / 删除 / 新建了酷狗歌单后，这里跟着刷新。
             .onReceive(NotificationCenter.default.publisher(for: .kugouPlaylistsDidChange)) { _ in
@@ -278,6 +278,9 @@ struct DiscoverView: View {
                 if kugouAuth.isLoggedIn, myPlaylists.isEmpty {
                     _ = try? await Task.sleep(nanoseconds: 2_000_000_000)
                     await loadMyPlaylists(force: true)
+                }
+                if kugouAuth.isLoggedIn {
+                    await refreshAlbumMirror()
                 }
             }
             // 🔴 2026-11-13 第二轮：这里原来还挂了两条并发链路，都是「两栏重复 / 首页卡死」的元凶：
@@ -1280,6 +1283,12 @@ struct DiscoverView: View {
     }
 
     /// 登录后拉一次用户的收藏歌单（自建歌单不进推荐流，只看收藏）。
+    /// 拉取酷狗镜像云歌单「收藏专辑」，按专辑分组合并回本机收藏专辑。
+    private func refreshAlbumMirror() async {
+        let remote = await KugouAlbumMirror.shared.pullRemoteAlbums()
+        library.mergeRemoteAlbums(remote)
+    }
+
     private func loadMyPlaylists(force: Bool = false) async {
         guard kugouAuth.isLoggedIn else {
             if !myPlaylists.isEmpty { myPlaylists = [] }

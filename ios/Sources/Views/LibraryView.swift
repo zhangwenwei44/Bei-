@@ -770,11 +770,18 @@ private struct KugouLibraryPage: View {
                 return
             }
             if !hasLoaded { await reloadPlaylists() }
+            // 🔴 v3.3.18：从酷狗镜像云歌单「收藏专辑」重建专辑收藏。
+            let remoteAlbums = await KugouAlbumMirror.shared.pullRemoteAlbums()
+            library.mergeRemoteAlbums(remoteAlbums)
         }
         .onReceive(NotificationCenter.default.publisher(for: .auroraKugouLoginSuccess)) { _ in
             // 刚登录成功：强制重拉一次
             hasLoaded = false
-            Task { await reloadPlaylists() }
+            Task {
+                await reloadPlaylists()
+                let remoteAlbums = await KugouAlbumMirror.shared.pullRemoteAlbums()
+                library.mergeRemoteAlbums(remoteAlbums)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .auroraKugouPlaylistChanged)) { _ in
             // 从歌单详情页新建了云歌单 → 回曲库页要能看到

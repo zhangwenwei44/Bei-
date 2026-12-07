@@ -574,17 +574,38 @@ final class LibraryStore: ObservableObject {
         if let index = albumFavorites.firstIndex(where: { $0.id == album.id }) {
             albumFavorites.remove(at: index)
             persistAlbumFavorites()
+            // 🔴 v3.3.18：从酷狗镜像云歌单移除该专辑的歌曲。
+            KugouAlbumMirror.shared.albumUnfavorited(album)
             return false
         }
         albumFavorites.insert(album, at: 0)
         persistAlbumFavorites()
-        // 🔴 v3.3.14：收藏专辑只登记本地/云端专辑收藏，不再把专辑里的歌曲
-        //    镜像写进酷狗「默认收藏」歌单（用户反馈不该连带收藏歌曲）。
+        // 🔴 v3.3.18：把专辑镜像进酷狗账号下固定的「收藏专辑」云歌单，随歌单云收藏持久化。
+        KugouAlbumMirror.shared.albumFavorited(album)
         return true
     }
 
-    // MARK: - 备份导出
+    /// 把酷狗镜像云歌单里重建出的专辑合并进本机收藏（按 id / albumID 去重）。
+    func mergeRemoteAlbums(_ remote: [Album]) {
+        guard !remote.isEmpty else { return }
+        var existingIDs = Set(albumFavorites.map { $0.id })
+        var existingAIDs = Set(albumFavorites.compactMap { $0.albumID.isEmpty ? nil : $0.albumID })
+        var added: [Album] = []
+        for a in remote {
+            if existingIDs.contains(a.id) { continue }
+            if !a.albumID.isEmpty, existingAIDs.contains(a.albumID) { continue }
+            existingIDs.insert(a.id)
+            if !a.albumID.isEmpty { existingAIDs.insert(a.albumID) }
+            added.append(a)
+        }
+        if !added.isEmpty {
+            albumFavorites = added + albumFavorites
+            persistAlbumFavorites()
+            Log.info("曲库", "从酷狗镜像云歌单恢复 \(added.count) 张收藏专辑")
+        }
+    }
 
+    // MARK: - 备份导出
     /// 导出所有歌单+收藏为 JSON 数据，用于 iCloud Drive / 本地文件备份。
     /// 包含 Song + Playlist 完整结构，可跨设备迁移。
     func backupAllData() throws -> Data {
