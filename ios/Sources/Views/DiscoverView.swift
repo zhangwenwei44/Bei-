@@ -533,12 +533,12 @@ struct DiscoverView: View {
             }
         }
         // 🔴 v3.2.4：顶部 4 张卡的「闲时随机封面」。
-        //    数据一变就重挑一次；之后每 45 秒在**没播放**时换一张，播放中始终跟随当前歌。
-        // 🔴 v3.3.1：轮换间隔从 18 秒加长到 45 秒（用户反馈换图太快）。
+        //    数据一变就重挑一次；之后每 120 秒在**没播放**时换一张，播放中始终跟随当前歌。
+        // 🔴 v3.3.14：轮换间隔从 45 秒加长到 120 秒（用户反馈还是换得偏快）。
         .task(id: entryPickKey) {
             refreshEntryPicks()
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 45_000_000_000)
+                try? await Task.sleep(nanoseconds: 120_000_000_000)
                 if Task.isCancelled { break }
                 if !store.isPlaying { refreshEntryPicks() }
             }
@@ -2265,11 +2265,15 @@ struct DiscoverView: View {
     /// 榜单大卡片（与专辑/榜单详情卡同款视觉）。
     private func douyinCard(songs: [Song], tag: String, sourceTitle: String,
                             playlistID: String, pageIndex: Int, desc: String) -> some View {
-        // 播放本列表歌曲时封面/唱片跟随当前播放歌；未播放或播别的歌时显第一首。
+        // 🔴 v3.3.14：只在「当前队列就来自本榜单」时才算本卡播放中。
+        //    之前只按「当前歌在本榜歌曲里」判定，一首歌同时出现在多个榜单时，
+        //    播别的榜/别处的歌，这张卡的黑胶也会跟着转。
+        let originID = "feed:\(sourceTitle)"
+        let sameOrigin = store.queueID == originID
         let currentInList = store.current.flatMap { cur in songs.first(where: { $0.id == cur.id }) }
-        let displaySong = currentInList ?? songs.first
-        let spinning = store.isPlaying && currentInList != nil
-        let isActive = currentInList != nil
+        let displaySong = (sameOrigin ? currentInList : nil) ?? songs.first
+        let spinning = store.isPlaying && sameOrigin
+        let isActive = sameOrigin
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
                 ZStack(alignment: .leading) {

@@ -332,7 +332,8 @@ struct AlbumVinylSection: View {
         if songs.isEmpty {
             songs = await songsProvider(album)
         }
-        songs = Array(dedupForQueue(songs).reversed())
+        // 🔴 v3.3.14：按专辑列表原序开播，从第一首起播（之前 reversed 导致从最后一首开始）。
+        songs = dedupForQueue(songs)
         if songs.isEmpty {
             Log.warn("发现页", "专辑「\(album.name)」没拉到歌曲，无法播放")
             return

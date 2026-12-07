@@ -565,8 +565,8 @@ final class LibraryStore: ObservableObject {
         }
         albumFavorites.insert(album, at: 0)
         persist(albumFavorites, key: key("albumFavorites"))
-        // 🔴 v2.7.7：收藏专辑 → 专辑里的歌同步存到酷狗「默认收藏」（fire-and-forget）
-        KugouFavoriteSync.shared.albumFavorited(album)
+        // 🔴 v3.3.14：收藏专辑只登记本地/云端专辑收藏，不再把专辑里的歌曲
+        //    镜像写进酷狗「默认收藏」歌单（用户反馈不该连带收藏歌曲）。
         return true
     }
 
