@@ -659,7 +659,8 @@ final class LibraryStore: ObservableObject {
     /// 同时把云端歌曲注入 songCache，保证歌单能还原出完整曲目。
     func mergeCloud(favorites remoteFavs: [Song],
                     playlists remotePlaylists: [UserPlaylist],
-                    playlistSongs: [String: [Song]]) {
+                    playlistSongs: [String: [Song]],
+                    albums remoteAlbums: [Album] = []) {
         var changed = false
 
         // 1) 收藏并集
@@ -669,6 +670,15 @@ final class LibraryStore: ObservableObject {
             favorites = addedFavs + favorites
             persist(favorites, key: key("favorites"))
             addedFavs.forEach { remember($0) }
+            changed = true
+        }
+
+        // 1b) 收藏专辑并集（按专辑 id，绝不删除本地已有）
+        let existingAlbumIDs = Set(albumFavorites.map(\.id))
+        let addedAlbums = remoteAlbums.filter { !existingAlbumIDs.contains($0.id) }
+        if !addedAlbums.isEmpty {
+            albumFavorites = addedAlbums + albumFavorites
+            persist(albumFavorites, key: key("albumFavorites"))
             changed = true
         }
 

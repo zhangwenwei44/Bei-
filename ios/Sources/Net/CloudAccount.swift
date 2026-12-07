@@ -197,15 +197,24 @@ final class CloudAccount: ObservableObject {
                     )
                 )
             }
+            // 收藏专辑表是后加的：老库还没建表时单独容错，不能把收藏/歌单一起拖失败。
+            var remoteAlbums: [Album] = []
+            if let albumRows: [AlbumRow] = try? await client
+                .from("album_favorites").select().execute().value {
+                remoteAlbums = albumRows.compactMap { $0.album }
+            }
+
             // 用不可变副本传入 @Sendable 闭包，避免捕获可变 var（并发安全）
             let finalSongs = playlistSongs
             let finalPlaylists = remotePlaylists
+            let finalAlbums = remoteAlbums
             await MainActor.run {
                 suppressPush = true
                 LibraryStore.shared.mergeCloud(
                     favorites: remoteFavs,
                     playlists: finalPlaylists,
-                    playlistSongs: finalSongs
+                    playlistSongs: finalSongs,
+                    albums: finalAlbums
                 )
                 suppressPush = false
             }
@@ -243,6 +252,13 @@ final class CloudAccount: ObservableObject {
             try await client.from("playlists")
                 .upsert(plRows, onConflict: "user_id,id").execute()
 
+            let albums = LibraryStore.shared.albumFavorites
+            let albumRows = albums.map {
+                AlbumRow(user_id: userId, album_id: $0.id, album: $0)
+            }
+            try await client.from("album_favorites")
+                .upsert(albumRows, onConflict: "user_id,album_id").execute()
+
             await MainActor.run { syncState = .done("已同步到云端") }
         } catch {
             await MainActor.run { syncState = .failed(CloudAccount.localizedCloudError(error)) }
@@ -259,6 +275,11 @@ final class CloudAccount: ObservableObject {
             .sink { [self] _ in Task { await self.pushToCloud() } }
             .store(in: &cancellables)
         lib.$playlists
+            .dropFirst()
+            .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
+            .sink { [self] _ in Task { await self.pushToCloud() } }
+            .store(in: &cancellables)
+        lib.$albumFavorites
             .dropFirst()
             .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
             .sink { [self] _ in Task { await self.pushToCloud() } }
@@ -284,6 +305,13 @@ final class CloudAccount: ObservableObject {
         var songs: [Song]
         var created_at: String?
         var updated_at: String?
+    }
+
+    private struct AlbumRow: Codable {
+        var user_id: String
+        var album_id: String
+        var album: Album
+        var created_at: String?
     }
 
     private enum CloudError: LocalizedError {

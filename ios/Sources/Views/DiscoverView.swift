@@ -635,7 +635,8 @@ struct DiscoverView: View {
         store.setQueueOrigin(id: "daily", title: "每日推荐")
         // 🔴 v3.2.6：卡片上随机显示的那首歌就是点播放要唱的那首（用户反馈「显示一张、播的却是别的」）。
         let start = entryPicks["daily"].flatMap { pick in
-            dailySongs.firstIndex { $0.id == pick.id }
+            if let idx = dailySongs.firstIndex(where: { $0.id == pick.id }) { return idx }
+            return dailySongs.firstIndex(where: { !pick.kugouHash.isEmpty && $0.kugouHash == pick.kugouHash })
         } ?? 0
         store.play(dailySongs, startAt: start)
         Haptics.soft()
@@ -649,11 +650,16 @@ struct DiscoverView: View {
             guard !songs.isEmpty else { return }
             // 🔴 v3.2.6：同上，从卡片上显示的那首歌开始播。
             //    榜单完整列表偶尔不含预览那一首（分页/换榜），此时把它插到队首，保证「看到的就唱到」。
+            // 🔴 v3.3.12：从卡片上显示的那首歌开始播。优先按歌曲 id，退一步按 hash 对齐；
+            //    预览那首没有可用 hash（解析残缺）时不再硬插进队首——它解析不出来只会被自动跳过，
+            //    表现成「点的是这张、跳成另一首」。此时直接从完整榜单第 1 首起播。
             var start = 0
             if let pick = entryPicks[rankID] {
                 if let idx = songs.firstIndex(where: { $0.id == pick.id }) {
                     start = idx
-                } else {
+                } else if let idx = songs.firstIndex(where: { !pick.kugouHash.isEmpty && $0.kugouHash == pick.kugouHash }) {
+                    start = idx
+                } else if !pick.kugouHash.isEmpty {
                     songs.insert(pick, at: 0)
                 }
             }
