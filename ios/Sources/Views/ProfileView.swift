@@ -438,7 +438,6 @@ struct ProfileView: View {
                 // 🔴 2026-11-08：隐藏入口全部收在「版本」标题上 ——
                 //    连点 7 次 → 授权码生成器；长按 1.5 秒 → 运行日志（列表里已不再显示）。
                 headerText("版本")
-                    .onTapGesture(count: 7) { sheet = .licenseMaker }
                     .onLongPressGesture(minimumDuration: 1.5) { diagnosticsActive = true }
             }
 

@@ -44,11 +44,20 @@ final class SessionVault: ObservableObject {
         machineID = Self.loadOrCreateMachine(svc: keychainSvc,
                                              acct: machineAcct,
                                              defKey: machineDefKey)
-        // 🔴 v3.0.18：启动先从 Keychain / 激活文件兜底恢复已保存的授权码，
-        //    回写 UserDefaults 后再判定 —— 冷启动 / 重装后只要兜底记录还在，
-        //    就不用重新输入解锁码。
-        restoreActivationIfNeeded()
+        // 🔴 项目已下架：清掉本机残留的激活标记 / 授权码 / 兜底文件，旧设备不再被兜底恢复。
+        wipeLocalActivation()
         unsealed = offlineCheck()
+    }
+
+    /// 清除本机所有已存激活记录（UserDefaults / Keychain / 兜底文件）。
+    private func wipeLocalActivation() {
+        let d = UserDefaults.standard
+        d.removeObject(forKey: activatedKey)
+        d.removeObject(forKey: savedCodeKey)
+        VaultKeychain.delete(svc: keychainSvc, acct: sealAcct + "2")
+        if let url = Self.activationFileURL() {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     // MARK: - 解锁判定（同步，无网络，可高频）
@@ -125,26 +134,6 @@ final class SessionVault: ObservableObject {
         Haptics.success()
         Log.info("授权", "本地激活成功")
         return .ok
-    }
-
-    // MARK: - 隐藏自助激活（锁屏长按盾牌）
-
-    /// 🔴 v3.0.72：锁屏页长按锁图标 = 隐藏入口。
-    /// 用本机设备码按同一套算法直接算出授权码并写入激活态（UserDefaults + Keychain + 兜底文件），
-    /// 不需要输入任何密码 —— 仅供维护者自家机器 / 内部测试机快速放行。
-    @discardableResult
-    func forceActivateHidden() -> String {
-        guard let code = LicenseCode.codes(for: machineID).first, !code.isEmpty else { return "" }
-        let d = UserDefaults.standard
-        d.set(true, forKey: activatedKey)
-        d.set(code, forKey: savedCodeKey)
-        d.set(machineID, forKey: machineDefKey)
-        VaultKeychain.write(code, svc: keychainSvc, acct: sealAcct + "2")
-        Self.writeActivationFile(device: machineID, code: code)
-        unsealed = true
-        Haptics.success()
-        Log.info("授权", "长按隐藏入口：已用本机设备码直接生成授权码并激活")
-        return Self.pretty(code)
     }
 
     // MARK: - 激活码格式化（纯展示，无算法）
@@ -235,31 +224,6 @@ final class SessionVault: ObservableObject {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         try? "\(device)|\(code)".write(to: url, atomically: true, encoding: .utf8)
-    }
-
-    /// 启动兜底：UserDefaults 被清（重装 / 清数据）时，从 Keychain → 激活文件
-    /// 找回已保存的授权码；与当前设备码匹配就回写默认值，避免重复输解锁码。
-    private func restoreActivationIfNeeded() {
-        let d = UserDefaults.standard
-        let saved = d.string(forKey: savedCodeKey)
-        if d.bool(forKey: activatedKey), let saved, !saved.isEmpty { return }
-
-        var code = VaultKeychain.read(svc: keychainSvc, acct: sealAcct + "2")
-
-        if code == nil || code?.isEmpty == true {
-            if let file = Self.readActivationFile() {
-                code = file.code
-            }
-        }
-        guard let code, !code.isEmpty else { return }
-        // 兜底记录必须属于当前设备码，否则（换机 / 设备码重置）不放行。
-        guard LicenseCode.matches(code, device: machineID) else { return }
-        d.set(true, forKey: activatedKey)
-        d.set(code, forKey: savedCodeKey)
-        d.set(machineID, forKey: machineDefKey)
-        Self.writeActivationFile(device: machineID, code: code)
-        VaultKeychain.write(code, svc: keychainSvc, acct: sealAcct + "2")
-        Log.info("授权", "已从兜底记录恢复激活态，无需重新输入解锁码")
     }
 }
 
