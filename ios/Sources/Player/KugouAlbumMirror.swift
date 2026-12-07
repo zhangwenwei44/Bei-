@@ -14,7 +14,9 @@ final class KugouAlbumMirror {
     private init() {}
 
     /// 镜像歌单固定名（与用户可见歌单一致，便于在自建歌单里识别）。
-    private static let playlistName = "收藏专辑"
+    /// 🔴 该歌单只做云端持久化载体，已在「收藏专辑」板块按专辑展示，
+    ///    自建歌单入口列表里需要把它隐藏掉。
+    static let mirrorPlaylistName = "收藏专辑"
 
     private var cachedListID: String?
     private var cachedForUser: String?
@@ -135,7 +137,7 @@ final class KugouAlbumMirror {
             return cached
         }
         let lists = try await KugouClient.shared.userPlaylists()
-        if let hit = lists.first(where: { $0.name == Self.playlistName }) {
+        if let hit = lists.first(where: { $0.name == Self.mirrorPlaylistName }) {
             cachedListID = hit.id
             cachedForUser = auth.userId
             return hit.id

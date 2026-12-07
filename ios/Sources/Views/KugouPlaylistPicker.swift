@@ -111,7 +111,9 @@ struct KugouPlaylistPicker: View {
             return
         }
         do {
+            // 镜像「收藏专辑」歌单是后台持久化载体，不作为手动加歌目标。
             playlists = try await KugouClient.shared.userPlaylists()
+                .filter { $0.name != KugouAlbumMirror.mirrorPlaylistName }
         } catch {
             message = error.localizedDescription
         }

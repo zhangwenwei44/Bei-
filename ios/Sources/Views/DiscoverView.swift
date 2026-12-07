@@ -1314,11 +1314,14 @@ struct DiscoverView: View {
             Log.warn("发现页", "我的歌单拉取为空，保留已有 \(myPlaylists.count) 个，不清空板块")
             return
         }
-        let favs = lists.filter { $0.isFav }
+        // 🔴 v3.3.19：「收藏专辑」镜像云歌单只做专辑收藏的云端载体，
+        //    已在收藏专辑板块按专辑展示，这里从歌单入口列表隐藏。
+        let visible = lists.filter { $0.name != KugouAlbumMirror.mirrorPlaylistName }
+        let favs = visible.filter { $0.isFav }
         // 🔴 v3.2.4：自建歌单（isFav == false）单独存一份，供长按切换。
-        let owns = lists.filter { !$0.isFav }
+        let owns = visible.filter { !$0.isFav }
         // 收藏歌单为空（新账号 / 只有自建歌单）时退回展示全部，避免整块板块消失。
-        let picks = favs.isEmpty ? lists : favs
+        let picks = favs.isEmpty ? visible : favs
         myPlaylists = picks.map { item in
             Playlist(id: "kugou-list:\(item.id)",
                      name: item.name,
@@ -2130,7 +2133,8 @@ struct DiscoverView: View {
     private func pickPeopleAlsoSeed() async -> Song? {
         if KugouAuth.shared.isLoggedIn,
            let lists = try? await KugouClient.shared.userPlaylists() {
-            let withSongs = lists.filter { !$0.songs.isEmpty }
+            let visible = lists.filter { $0.name != KugouAlbumMirror.mirrorPlaylistName }
+            let withSongs = visible.filter { !$0.songs.isEmpty }
             let favLists = withSongs.filter { $0.isFav }
             let pool = favLists.isEmpty ? withSongs : favLists
             if let picked = pool.randomElement(), let song = picked.songs.randomElement() {

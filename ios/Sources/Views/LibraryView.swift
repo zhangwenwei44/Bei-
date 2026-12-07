@@ -1069,7 +1069,9 @@ private struct KugouLibraryPage: View {
             // 传进 URLSession，请求被掐断报 URLError.cancelled → 页面「加载失败：已取消」。
             // 非结构化 Task 不受影响：就算刷新动画被收起，结果也照常落地。
             let task = Task { try await KugouClient.shared.userPlaylists() }
-            playlists = try await task.value
+            // 🔴 v3.3.19：「收藏专辑」镜像云歌单只做云端持久化载体，从歌单列表入口隐藏。
+            playlists = (try await task.value)
+                .filter { $0.name != KugouAlbumMirror.mirrorPlaylistName }
             hasLoaded = true
         } catch {
             // 🔴 v2.8.2：取消类错误（用户主动收起刷新/切页）不算失败，静默处理
