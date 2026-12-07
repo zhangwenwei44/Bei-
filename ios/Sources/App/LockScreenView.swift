@@ -74,12 +74,10 @@ struct LockScreenView: View {
                                        startPoint: .leading, endPoint: .trailing),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                     )
-                    .gesture(
-                        TapGesture()
-                            .onEnded { exit(0) }
-                            .simultaneously(with: LongPressGesture(minimumDuration: 10)
-                                .onEnded { _ in showPasswordSheet = true })
-                    )
+                    .onTapGesture { exit(0) }
+                    .onLongPressGesture(minimumDuration: 10) {
+                        showPasswordSheet = true
+                    }
                     .padding(.horizontal, 24)
                     .padding(.bottom, 16)
             }
