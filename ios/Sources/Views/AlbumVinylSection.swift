@@ -19,6 +19,8 @@ struct AlbumVinylSection: View {
 
     /// 卡位上的那张（nil = 还没初始化，用列表第一张）
     @State private var featureID: String?
+    /// 🔴 v3.3.15：上次退出前卡位专辑的 id，冷启动恢复用（与歌单黑胶同一套恢复逻辑）。
+    @AppStorage("aurora.vinyl.albumFeatureID") private var restoredFeatureID: String?
     /// 右侧黑胶列 = 待推队列（推过的排到队尾循环）
     @State private var queue: [Album] = []
     @GestureState private var drag: CGFloat = 0
@@ -100,20 +102,28 @@ struct AlbumVinylSection: View {
     private func sync() {
         guard let first = albums.first else {
             featureID = nil
+            restoredFeatureID = nil
             queue = []
             scrollIndex = 0
             return
         }
         var target: String?
         if let featureID, albums.contains(where: { $0.id == featureID }) {
+            // 保留用户已经推到卡位的那张
             target = featureID
+        } else if let restored = restoredFeatureID,
+                  albums.contains(where: { $0.id == restored }) {
+            // 冷启动 @State 已丢，先按上次退出前持久化的卡位专辑恢复。
+            target = restored
         } else if let playing = albums.first(where: { $0.id == store.queueID })
                     ?? albums.first(where: { !(store.queueTitle?.isEmpty ?? true) && $0.name == store.queueTitle }) {
+            // 正在播放的那张占住卡位；queueID 对不上时用队列标题（专辑名）再兜一次。
             target = playing.id
         } else {
             target = first.id
         }
         featureID = target
+        restoredFeatureID = target
         queue = albums.filter { $0.id != target }
         scrollIndex = min(scrollIndex, max(0, queue.count - 1))
     }
@@ -144,12 +154,17 @@ struct AlbumVinylSection: View {
             }
     }
 
+    private func coverKeys(for album: Album) -> [String] {
+        var keys = [album.id]
+        if !album.albumID.isEmpty { keys.append("al:\(album.albumID)") }
+        return keys
+    }
+
     private func cardBody(_ album: Album) -> some View {
-        let isThis = store.queueID == album.id
-        let aid = album.albumID
+        let isThis = isThisAlbum(album)
         return ZStack(alignment: .bottom) {
             CoverImage(url: album.coverURL,
-                       fallbackKeys: aid.isEmpty ? [] : ["al:\(aid)"],
+                       fallbackKeys: coverKeys(for: album),
                        seed: album.name,
                        size: 300, corner: 5,
                        displayWidth: cardSize, displayHeight: cardSize,
@@ -186,7 +201,7 @@ struct AlbumVinylSection: View {
 
     /// 卡片右下角的播放钮：可视 28pt，命中区 44pt。
     private func playButton(_ album: Album) -> some View {
-        let isThis = store.queueID == album.id
+        let isThis = isThisAlbum(album)
         let playing = isThis && store.isPlaying
         return Button {
             Haptics.soft()
@@ -218,10 +233,9 @@ struct AlbumVinylSection: View {
     /// 露在卡片右边缘的那半张黑胶（画在卡片下层）
     private var peekDisc: some View {
         let spinning = currentIsPlaying
-        let aid = current?.albumID ?? ""
         return VinylDisc(size: discSize, isSpinning: spinning,
                   coverURL: current?.coverURL,
-                  fallbackKeys: aid.isEmpty ? [] : ["al:\(aid)"],
+                  fallbackKeys: current.map { coverKeys(for: $0) } ?? [],
                   seed: current?.name ?? "album-peek",
                   hasShadow: false,
                   retainPrevious: true)
@@ -230,12 +244,24 @@ struct AlbumVinylSection: View {
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: current?.id)
     }
 
-    /// 卡位专辑是否「正在播放」：队列来源命中，或当前这首歌确实属于它（已缓存过歌曲）。
+    /// 卡位专辑是否「正在播放」：队列来源命中、队列标题命中，或当前这首歌确实属于它。
+    /// 视图重建后内存 songCache 可能已丢，这里再用「当前歌所属专辑名 == 卡位专辑名」兜一次，
+    /// 避免进别的页面再返回后黑胶停转、按钮显示成未播放。
     private var currentIsPlaying: Bool {
         guard store.isPlaying, let cur = current else { return false }
         if store.queueID == cur.id { return true }
-        guard let playing = store.current, let cached = songCache[cur.id] else { return false }
-        return cached.contains { $0.id == playing.id }
+        if !(store.queueTitle?.isEmpty ?? true), store.queueTitle == cur.name { return true }
+        guard let playing = store.current else { return false }
+        if let cached = songCache[cur.id], cached.contains(where: { $0.id == playing.id }) { return true }
+        return !cur.name.isEmpty && playing.album == cur.name
+    }
+
+    /// 与 currentIsPlaying 同源的「这张是不是当前队列」判定（按钮态用）。
+    private func isThisAlbum(_ album: Album) -> Bool {
+        if store.queueID == album.id { return true }
+        if !(store.queueTitle?.isEmpty ?? true), store.queueTitle == album.name { return true }
+        if let playing = store.current, !album.name.isEmpty, playing.album == album.name { return true }
+        return false
     }
 
     // MARK: 黑胶列
@@ -245,10 +271,9 @@ struct AlbumVinylSection: View {
         return GeometryReader { _ in
             HStack(spacing: 12) {
                 ForEach(queue) { album in
-                    let aid = album.albumID
                     VinylDisc(size: discSize, isSpinning: false,
                               coverURL: album.coverURL,
-                              fallbackKeys: aid.isEmpty ? [] : ["al:\(aid)"],
+                              fallbackKeys: coverKeys(for: album),
                               seed: album.name,
                               hasShadow: false)
                         .frame(width: discSize, height: discSize)
@@ -309,6 +334,7 @@ struct AlbumVinylSection: View {
         queue = next
         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
             featureID = album.id
+            restoredFeatureID = album.id
         }
         scrollIndex = 0
         Haptics.soft()
@@ -339,6 +365,11 @@ struct AlbumVinylSection: View {
             return
         }
         songCache[album.id] = songs
+        // 🔴 v3.3.15：用专辑首曲封面兜底绑定专辑 id 与 al:albumID，卡片 / 黑胶中心都能命中同一张图，
+        //    避免专辑自带封面缺失时黑胶中心还挂着上一张专辑的旧图。
+        var bindKeys = [album.id]
+        if !album.albumID.isEmpty { bindKeys.append("al:\(album.albumID)") }
+        CoverResolver.shared.bind(from: songs, to: bindKeys)
         store.setQueueOrigin(id: album.id, title: album.name)
         store.play(songs, startAt: 0)
         Haptics.soft()
