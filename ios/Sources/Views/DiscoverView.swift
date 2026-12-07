@@ -1063,8 +1063,7 @@ struct DiscoverView: View {
             recentlyPlayedSection
             // 🔴 v3.1.2：「我的歌单」（登录酷狗后展示收藏歌单，黑胶版式）放在新歌速递上面。
             myPlaylistSection
-            // 🔴 v3.3.6：私藏/自建歌单后面新增「收藏专辑」板块，展示本机收藏的专辑。
-            favAlbumSection
+            // 🔴 v3.3.21：主页推荐流不再单独堆叠「收藏专辑」板块，专辑只在「我的音乐 → 收藏专辑」查看。
             // 🔴 v3.0.58：用户要求移除「新歌推荐」板块，把「新歌速递」提到这个位置。
             newExpressSection
             // 🔴 v3.0.28：新歌推荐下面新增「抖音热歌推荐」板块（短视频热歌榜）。
@@ -1207,24 +1206,6 @@ struct DiscoverView: View {
                 //    保留上一分组的唱片，表现就是「切到自建，右边黑胶还是私藏那几张」，
                 //    推残留唱片时虽然能开播，但卡位在当前分组里找不到、卡片就一直停在第一张。
                 .id(showingOwn ? "own" : "fav")
-            }
-        }
-    }
-
-    /// 「收藏专辑」独立板块：放在私藏/自建歌单板块后面，展示本机收藏的专辑。
-    /// 当前卡位分组已经切到收藏专辑时不重复展示（歌单板块那一行即是）。
-    /// 🔴 v3.3.13：未登录酷狗账号时整块隐藏，不再空出骨架/灰卡。
-    private var favAlbumSection: some View {
-        let albums = library.albumFavorites
-        return Group {
-            if kugouAuth.isLoggedIn && !albums.isEmpty && myPlaylistMode != 2 {
-                AlbumVinylSection(
-                    title: "收藏专辑",
-                    albums: albums,
-                    detail: { AnyView(SearchAlbumDetailView(album: $0)) },
-                    songsProvider: { await self.fetchAlbumSongs($0) },
-                    onLongPress: {}
-                )
             }
         }
     }
