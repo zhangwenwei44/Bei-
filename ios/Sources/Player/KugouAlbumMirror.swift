@@ -38,33 +38,57 @@ final class KugouAlbumMirror {
     /// 登录后拉取镜像歌单，按专辑分组重建云端专辑收藏（fire-and-forget 回调给曲库合并）。
     func pullRemoteAlbums() async -> [Album] {
         guard KugouAuth.shared.isLoggedIn else { return [] }
-        guard let listid = try? await mirrorListID() else { return [] }
-        guard let songs = try? await KugouClient.shared.playlistSongs(listid: listid),
-              !songs.isEmpty else { return [] }
+        guard let listid = try? await mirrorListID() else {
+            Log.info("酷狗", "镜像歌单：未找到也未能创建镜像歌单")
+            return []
+        }
 
-        // 按专辑分组：优先用 kugouAlbumID，缺失时退回专辑名。
+        // 登录刚恢复时设备风控 / token 可能还没就绪，首轮拉空就等 2 秒重试一次。
+        var songs: [Song]?
+        for attempt in 0..<2 {
+            if let fetched = try? await KugouClient.shared.playlistSongs(listid: listid),
+               !fetched.isEmpty {
+                songs = fetched
+                break
+            }
+            if attempt == 0 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+        guard let songs, !songs.isEmpty else {
+            Log.info("酷狗", "镜像歌单 \(listid) 拉取歌曲为空，未重建专辑")
+            return []
+        }
+
+        // 按专辑分组：优先专辑 ID，其次专辑名，最后退回歌手（兜底，避免整组被丢掉）。
         var groups: [String: [Song]] = [:]
         for song in songs {
-            let key = song.kugouAlbumID.isEmpty
-                ? "name:" + song.album.trimmingCharacters(in: .whitespaces)
-                : "aid:" + song.kugouAlbumID
+            let key: String
+            if !song.kugouAlbumID.isEmpty {
+                key = "aid:" + song.kugouAlbumID
+            } else if !song.album.isEmpty {
+                key = "name:" + song.album
+            } else {
+                key = "artist:" + song.artist
+            }
             groups[key, default: []].append(song)
         }
 
         var albums: [Album] = []
         for group in groups.values {
-            guard let lead = group.first, !lead.album.isEmpty else { continue }
+            guard let lead = group.first else { continue }
+            let name = !lead.album.isEmpty ? lead.album : lead.artist
+            guard !name.isEmpty else { continue }
             let aid = lead.kugouAlbumID
-            let albumID = aid.isEmpty ? lead.album : aid
             albums.append(Album(
-                id: "kg-album:\(albumID)",
-                name: lead.album,
+                id: "kg-album:\(aid.isEmpty ? name : aid)",
+                name: name,
                 artist: lead.artist,
                 coverURL: lead.artworkURL,
                 albumID: aid
             ))
         }
-        Log.info("酷狗", "镜像歌单重建出 \(albums.count) 张收藏专辑")
+        Log.info("酷狗", "镜像歌单 \(listid) 共 \(songs.count) 首，重建出 \(albums.count) 张收藏专辑")
         return albums
     }
 
