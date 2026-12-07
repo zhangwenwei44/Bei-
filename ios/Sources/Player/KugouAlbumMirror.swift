@@ -142,7 +142,7 @@ final class KugouAlbumMirror {
             cachedForUser = auth.userId
             return hit.id
         }
-        let newID = try await KugouClient.shared.createPlaylist(name: Self.playlistName)
+        let newID = try await KugouClient.shared.createPlaylist(name: Self.mirrorPlaylistName)
         cachedListID = newID
         cachedForUser = auth.userId
         return newID
