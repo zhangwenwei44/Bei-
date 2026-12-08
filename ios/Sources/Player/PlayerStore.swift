@@ -368,9 +368,8 @@ final class PlayerStore: ObservableObject {
                         Log.warn("网络", "网络中断，暂停播放")
                     } else {
                         // 恢复 → 如果断网前在播，自动恢复
-                        if self.wasPlayingBeforeNetworkLoss, let _ = self.player.currentItem {
-                            self.player.play()
-                            self.objectWillChange.send()
+                        if self.wasPlayingBeforeNetworkLoss, self.player.currentItem != nil {
+                            self.resumePlayback()
                             Log.info("网络", "网络恢复，自动续播")
                         }
                         self.wasPlayingBeforeNetworkLoss = false
@@ -1000,9 +999,10 @@ final class PlayerStore: ObservableObject {
               !next.isLocal else { return }  // 本地歌曲不用预加载
         if preloadedForSongID == next.id { return }  // 已经预加载好了
 
-        // 触发时机：剩余 <= 8 秒
+        // 触发时机：剩余 <= 15 秒（之前 8 秒，脚本音源解析常要 1 秒以上，
+        // 临到头才预热容易赶不上，表现为「上一首播完停几秒才接下一首」）
         let remaining = duration - currentTime
-        guard duration > 0, remaining <= 8, remaining >= 0 else { return }
+        guard duration > 0, remaining <= 15, remaining >= 0 else { return }
         // 防频繁触发：同一首下一首 3 秒内只触发一次
         let now = currentTime
         if now - lastPreloadTriggerTime < 3 { return }
@@ -1112,6 +1112,21 @@ final class PlayerStore: ObservableObject {
 
     func toggle() {
         isPlaying ? pause() : play()
+    }
+
+    /// 🔴 自动续播统一入口（来电/Siri 打断结束、网络恢复、蓝牙路由回来）。
+    ///
+    /// 此前这几条恢复路径只调用 `player.play()`，没有把 `isPlaying` 复位为 true：
+    /// 结果音频已经在走，但播放页大按钮和底部迷你条仍停在「三角播放（未播放）」图标。
+    /// 这里和 `play()` 保持同一套状态写入：会话激活 → 起播 → 复位播放/缓冲态 → 刷新锁屏。
+    private func resumePlayback() {
+        guard player.currentItem != nil else { return }
+        configureAudioSession()
+        player.play()
+        player.rate = playbackRate
+        isPlaying = true
+        isBuffering = false
+        updateNowPlaying()
     }
 
     func seek(to seconds: Double) {
@@ -1608,8 +1623,7 @@ final class PlayerStore: ObservableObject {
                         .joined(separator: ",")
                     Log.info("播放", "新音频设备接入，当前输出=[\(route)]")
                     if self.isPlaying, self.player.timeControlStatus != .playing {
-                        self.player.play()
-                        self.player.rate = self.playbackRate
+                        self.resumePlayback()
                     }
                 }
                 return
@@ -1625,9 +1639,7 @@ final class PlayerStore: ObservableObject {
                 }
                 if hasBluetoothOutput {
                     Log.info("播放", "蓝牙路由恢复，继续播放，不暂停")
-                    self.configureAudioSession()
-                    self.player.play()
-                    self.objectWillChange.send()
+                    self.resumePlayback()
                 } else {
                     self.pause()
                 }
@@ -1651,8 +1663,7 @@ final class PlayerStore: ObservableObject {
                 Log.info("播放", "AVAudioSession interruption 结束，shouldResume=\(shouldResume)")
                 if shouldResume, self.current != nil {
                     try? AVAudioSession.sharedInstance().setActive(true, options: [])
-                    self.player.play()
-                    self.objectWillChange.send()  // 触发 UI 更新 isPlaying
+                    self.resumePlayback()
                 }
             @unknown default: break
             }
