@@ -31,12 +31,11 @@ enum SourceResolver {
             return ResolvedAudio(url: url, sourceName: "本地文件", quality: quality, isThirdParty: false)
         }
 
-        // 🔴 2026-11-27 授权门禁（纯本地）：在线播放/下载必须是已激活状态，
-        //    即存下来的授权码仍属于本机设备码。全程离线，不请求任何授权服务器。
-        //    静态 patch 掉锁屏 `unsealed` 的破解版，只要没有本机合法的授权码，
-        //    这里仍然拒绝 -> 所有在线歌曲无法解析播放地址（本地文件不受影响）。
-        guard LicenseGate.isActive else {
-            Log.info("音源解析", "本机未持有有效授权码，拒绝在线播放")
+        // 🔴 门禁口径与锁屏一致：以 `SessionVault.unsealed` 为准（含管理员密码解锁并记忆的会话）。
+        //    未解锁设备仍被锁屏挡住；解锁进入后这里放行，否则会出现「能进 App 但所有在线歌
+        //    都 URL 解析失败」。本地文件在上面已直接放行，不受此门禁影响。
+        guard SessionVault.shared.unsealed else {
+            Log.info("音源解析", "本机未解锁，拒绝在线播放")
             return nil
         }
 
