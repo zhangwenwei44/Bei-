@@ -999,13 +999,13 @@ final class PlayerStore: ObservableObject {
               !next.isLocal else { return }  // 本地歌曲不用预加载
         if preloadedForSongID == next.id { return }  // 已经预加载好了
 
-        // 触发时机：剩余 <= 15 秒（之前 8 秒，脚本音源解析常要 1 秒以上，
-        // 临到头才预热容易赶不上，表现为「上一首播完停几秒才接下一首」）
+        // 触发时机：剩余 <= 25 秒（之前 8/15 秒，脚本音源首次解析要重 JS + 连通性探测，
+        // 慢的时候要好几秒，临到头才预热经常赶不上，表现为「上一首播完停几秒才接下一首」）
         let remaining = duration - currentTime
-        guard duration > 0, remaining <= 15, remaining >= 0 else { return }
-        // 防频繁触发：同一首下一首 3 秒内只触发一次
+        guard duration > 0, remaining <= 25, remaining >= 0 else { return }
+        // 防频繁触发：同一首下一首 1.5 秒内只触发一次
         let now = currentTime
-        if now - lastPreloadTriggerTime < 3 { return }
+        if now - lastPreloadTriggerTime < 1.5 { return }
         lastPreloadTriggerTime = now
 
         // 有 URL 缓存直接用（CDN 分时 token 15 分钟内有效）
@@ -1055,18 +1055,22 @@ final class PlayerStore: ObservableObject {
                 assetURL = audio.url
             }
             await MainActor.run {
-                // 切歌前预加载才有用 —— 如果已经切到下一首或更远就丢了
-                guard self.currentIndex + 1 < self.queue.count,
-                      self.queue[self.currentIndex + 1].id == next.id else { return }
-                self.preloadedItem = AVPlayerItem(url: assetURL)
-                self.preloadedItem?.preferredForwardBufferDuration = 30
-                self.preloadedItem?.audioMix = SoundEffectEngine.audioMix(for: SoundEffectSetting.shared.current)
-                self.preloadedForSongID = next.id
-                // 写入缓存方便下次 prepare/stall 恢复直接用
+                // 先把解析结果写进 URL 缓存：即使预热完成时已经切歌/插队，
+                // 下一次 prepare 命中缓存就不用再临场解析，避免重复等脚本音源。
                 self.resolvedURLCache[next.id] = ResolvedEntry(url: assetURL,
                                                                thirdParty: audio.isThirdParty,
                                                                at: Date(),
                                                                quality: requestedQuality)
+                // 只有它仍是当前队列的下一首，才把 AVPlayerItem 挂成可复用的预加载项
+                guard self.currentIndex + 1 < self.queue.count,
+                      self.queue[self.currentIndex + 1].id == next.id else {
+                    Log.info("预加载", "预热完成时已切歌，URL 仅入缓存：\(next.title.prefix(20))")
+                    return
+                }
+                self.preloadedItem = AVPlayerItem(url: assetURL)
+                self.preloadedItem?.preferredForwardBufferDuration = 30
+                self.preloadedItem?.audioMix = SoundEffectEngine.audioMix(for: SoundEffectSetting.shared.current)
+                self.preloadedForSongID = next.id
                 Log.info("预加载", "下一首预热完成：\(next.title.prefix(20))")
             }
         }
