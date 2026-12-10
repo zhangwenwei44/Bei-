@@ -776,18 +776,66 @@ final class KugouClient {
         return list.compactMap { Self.mvItem(from: $0, hashKey: "hash", titleKey: "filename", artistKey: "singername", coverKey: "imgurl", durationMs: false) }
     }
 
-    /// 取 MV 播放地址（trackermv，key = md5(hash + "kugoumvcloud")，无需设备签名/账号）。优先 HD，依次降级 SD/SQ/RQ。
-    func mvVideoURL(hash: String) async -> URL? {
-        let key = Data("\(hash)kugoumvcloud".utf8).md5Hex()
-        guard let url = URL(string: "http://trackermv.kugou.com/interface/index?cmd=100&pid=6&ext=mp4&hash=\(hash)&quality=-1&key=\(key)&backupdomain=1") else { return nil }
-        guard let json = try? await fetchJSON(url: url), let mvdata = json["mvdata"] as? [String: Any] else { return nil }
-        for quality in ["hd", "sd", "sq", "rq"] {
-            guard let group = mvdata[quality] as? [String: Any],
-                  let down = Self.string(group["downurl"]) else { continue }
-            // 酷狗 MV CDN 只放 http，https 握手不通；ATS 已允许任意加载，直接用原始 http 地址。
-            return URL(string: down)
+    /// MV 解析结果：url 可用时 error 为 nil；否则 error 为可直接展示的失败原因。
+    struct MVResolveResult {
+        let url: URL?
+        let error: String?
+    }
+
+    /// 取 MV 播放地址（trackermv，key = md5(hash + "kugoumvcloud")，无需设备签名/账号）。优先高清，依次降级。
+    func mvVideoURL(hash: String) async -> MVResolveResult {
+        let key = Self.md5Hex("\(hash)kugoumvcloud")
+        let query = "cmd=100&pid=6&ext=mp4&hash=\(hash)&quality=-1&key=\(key)&backupdomain=1"
+        // 先 https，失败再 http：部分网络/机型对明文 http 有限制，CDN 两种都放。
+        let manifestURLs = [
+            URL(string: "https://trackermv.kugou.com/interface/index?\(query)"),
+            URL(string: "http://trackermv.kugou.com/interface/index?\(query)"),
+        ].compactMap { $0 }
+
+        var lastError: Error?
+        for manifest in manifestURLs {
+            let json: [String: Any]
+            do {
+                json = try await fetchJSON(url: manifest)
+            } catch {
+                lastError = error
+                Log.error("MV", "manifest \(manifest.scheme) 请求失败：\(error.localizedDescription)")
+                continue
+            }
+            // 鉴权失败 / 坏 key 等：接口直接回 errcode + error（如 Bad key）。
+            if let errcode = Self.intValue(json["errcode"]), errcode != 0,
+               let msg = Self.string(json["error"]) {
+                Log.error("MV", "errcode=\(errcode) error=\(msg)")
+                return MVResolveResult(url: nil, error: "解析失败：\(msg)")
+            }
+            guard let mvdata = json["mvdata"] as? [String: Any] else {
+                return MVResolveResult(url: nil, error: "暂无可用 MV 源")
+            }
+            // 每组主地址 + 备用地址都作为候选，优先高清依次降级。
+            for quality in ["hd", "sq", "sd", "rq", "le"] {
+                guard let group = mvdata[quality] as? [String: Any] else { continue }
+                var candidates: [String] = []
+                if let down = Self.string(group["downurl"]) { candidates.append(down) }
+                if let backups = group["backupdownurl"] as? [String] { candidates.append(contentsOf: backups) }
+                for candidate in candidates {
+                    if let video = URL(string: candidate) {
+                        return MVResolveResult(url: video, error: nil)
+                    }
+                }
+            }
+            return MVResolveResult(url: nil, error: "暂无可用 MV 源")
         }
-        return nil
+        if let lastError {
+            return MVResolveResult(url: nil, error: "网络异常：\(lastError.localizedDescription)")
+        }
+        return MVResolveResult(url: nil, error: "暂无可用 MV 源")
+    }
+
+    /// CC_MD5 十六进制（小写）。直接用 CommonCrypto，避免自实现摘要在签名/鉴权接口上出偏差。
+    private static func md5Hex(_ text: String) -> String {
+        var digest = [UInt8](repeating: 0, count: Int(CC_MD5_DIGEST_LENGTH))
+        _ = CC_MD5(text, CC_LONG(text.utf8.count), &digest)
+        return digest.map { String(format: "%02x", $0) }.joined()
     }
 
     private func fetchJSON(url: URL) async throws -> [String: Any] {

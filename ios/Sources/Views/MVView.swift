@@ -205,13 +205,25 @@ private struct MVPlayerView: View {
                 ProgressView()
                     .tint(.white)
             } else if let error = model.error {
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.system(size: 36))
                         .foregroundStyle(.white.opacity(0.7))
                     Text(error)
                         .font(.system(size: 15))
                         .foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                    Button {
+                        Task { await model.load() }
+                    } label: {
+                        Text("重试")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 10)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
                 }
             } else {
                 MVPlayerLayer(player: model.player)
@@ -221,21 +233,26 @@ private struct MVPlayerView: View {
                     }
             }
 
+            // 顶部关闭按钮：加载 / 失败 / 播放任何状态下都常驻，避免失败后页面卡死退不出。
+            VStack {
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(10)
+                            .background(.black.opacity(0.35), in: Circle())
+                    }
+                    Spacer()
+                }
+                .padding(16)
+                Spacer()
+            }
+
             if controlsVisible, !model.loading, model.error == nil {
                 VStack {
-                    HStack {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(10)
-                                .background(.black.opacity(0.35), in: Circle())
-                        }
-                        Spacer()
-                    }
-                    .padding(16)
                     Spacer()
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
@@ -287,9 +304,11 @@ private final class MVPlayerModel: ObservableObject {
     }
 
     func load() async {
-        let url = await KugouClient.shared.mvVideoURL(hash: item.hash)
-        guard let url else {
-            error = "MV 解析失败，请稍后再试"
+        loading = true
+        error = nil
+        let result = await KugouClient.shared.mvVideoURL(hash: item.hash)
+        guard let url = result.url else {
+            error = result.error ?? "MV 解析失败，请稍后再试"
             loading = false
             return
         }
