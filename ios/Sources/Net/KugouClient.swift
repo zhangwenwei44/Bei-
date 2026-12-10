@@ -784,10 +784,7 @@ final class KugouClient {
         for quality in ["hd", "sd", "sq", "rq"] {
             guard let group = mvdata[quality] as? [String: Any],
                   let down = Self.string(group["downurl"]) else { continue }
-            if var comp = URLComponents(string: down), comp.scheme == "http" {
-                comp.scheme = "https"
-                if let secure = comp.url { return secure }
-            }
+            // 酷狗 MV CDN 只放 http，https 握手不通；ATS 已允许任意加载，直接用原始 http 地址。
             return URL(string: down)
         }
         return nil

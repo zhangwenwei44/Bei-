@@ -211,7 +211,7 @@ struct DiscoverView: View {
                             //    歌手 Tab 换成「只搜本页歌手」的本地过滤框；其余 Tab 保持全局搜索入口。
                             if selectedTab == .artists {
                                 artistSearchBar
-                            } else if selectedTab != .recommend {
+                            } else if selectedTab != .recommend, selectedTab != .audiobook {
                                 searchEntry
                             }
                             // 🔴 v3.0.34：原横幅广告移除，改成图片样式的大入口卡片。
