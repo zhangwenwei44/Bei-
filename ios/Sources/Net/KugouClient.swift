@@ -752,6 +752,83 @@ final class KugouClient {
         return nil
     }
 
+    // MARK: - MV
+
+    /// 热门 MV 榜单（空搜索 / 首屏展示）。
+    func trendingMVs(page: Int = 1, pageSize: Int = 20) async -> [MVItem] {
+        guard let json = try? await getJSON(path: "/api/v5/video/list",
+                                           host: "https://mobilecdnbj.kugou.com",
+                                           params: ["version": "9108", "plat": "0", "pagesize": "\(pageSize)", "id": "0", "page": "\(page)", "sort": "4", "short": "0"],
+                                           headers: [:]),
+              let info = json["data"] as? [String: Any],
+              let list = info["info"] as? [[String: Any]] else { return [] }
+        return list.compactMap { Self.mvItem(from: $0, hashKey: "mvhash", titleKey: "videoname", artistKey: "singername", coverKey: "img", durationMs: true) }
+    }
+
+    /// 搜索 MV。返回空数组表示没搜到。
+    func searchMV(keyword: String, page: Int = 1, pageSize: Int = 20) async -> [MVItem] {
+        guard let json = try? await getJSON(path: "/api/v3/search/mv",
+                                           host: "https://mobiles.kugou.com",
+                                           params: ["keyword": keyword, "page": "\(page)", "pagesize": "\(pageSize)"],
+                                           headers: [:]),
+              let info = json["data"] as? [String: Any],
+              let list = info["info"] as? [[String: Any]] else { return [] }
+        return list.compactMap { Self.mvItem(from: $0, hashKey: "hash", titleKey: "filename", artistKey: "singername", coverKey: "imgurl", durationMs: false) }
+    }
+
+    /// 取 MV 播放地址（trackermv，key = md5(hash + "kugoumvcloud")，无需设备签名/账号）。优先 HD，依次降级 SD/SQ/RQ。
+    func mvVideoURL(hash: String) async -> URL? {
+        let key = Data("\(hash)kugoumvcloud".utf8).md5Hex()
+        guard let url = URL(string: "http://trackermv.kugou.com/interface/index?cmd=100&pid=6&ext=mp4&hash=\(hash)&quality=-1&key=\(key)&backupdomain=1") else { return nil }
+        guard let json = try? await fetchJSON(url: url), let mvdata = json["mvdata"] as? [String: Any] else { return nil }
+        for quality in ["hd", "sd", "sq", "rq"] {
+            guard let group = mvdata[quality] as? [String: Any],
+                  let down = Self.string(group["downurl"]) else { continue }
+            if var comp = URLComponents(string: down), comp.scheme == "http" {
+                comp.scheme = "https"
+                if let secure = comp.url { return secure }
+            }
+            return URL(string: down)
+        }
+        return nil
+    }
+
+    private func fetchJSON(url: URL) async throws -> [String: Any] {
+        var request = URLRequest(url: url)
+        request.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.kugou.com/", forHTTPHeaderField: "Referer")
+        let (data, _) = try await session.data(for: request)
+        let raw = String(decoding: data, as: UTF8.self)
+        var candidates: [String] = [raw]
+        if (try? JSONSerialization.jsonObject(with: data)) == nil {
+            var s = raw
+            s = s.replacingOccurrences(of: #"<!--[^>]*-->"#, with: "", options: .regularExpression)
+            candidates.append(s)
+        }
+        for s in candidates {
+            if let obj = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] { return obj }
+        }
+        throw KugouError.decoding
+    }
+
+    private static func mvItem(from dict: [String: Any], hashKey: String, titleKey: String, artistKey: String, coverKey: String, durationMs: Bool) -> MVItem? {
+        guard let hash = string(dict[hashKey]), !hash.isEmpty else { return nil }
+        let title = string(dict[titleKey]) ?? "MV"
+        let artist = string(dict[artistKey]) ?? ""
+        var cover = string(dict[coverKey])
+        cover = cover?.replacingOccurrences(of: "{size}", with: "480")
+        let rawDur = intValue(dict["duration"]) ?? 0
+        let duration = durationMs ? rawDur / 1000 : rawDur
+        let playCount = intValue(dict["playcount"]) ?? intValue(dict["historyheat"]) ?? 0
+        return MVItem(id: hash,
+                      hash: hash,
+                      title: title,
+                      artist: artist,
+                      coverURL: cover.flatMap { URL(string: $0) },
+                      duration: duration,
+                      playCount: playCount)
+    }
+
     // MARK: - 榜单
 
     /// 酷狗排行榜列表。
@@ -3669,4 +3746,16 @@ enum KugouError: LocalizedError {
         case .playlistEmpty(let id): return "歌单 \(id) 是空歌单或私有歌单（需要登录酷狗才能导入）"
         }
     }
+}
+
+/// MV 条目（搜索 / 热门榜单统一模型）。
+struct MVItem: Identifiable {
+    let id: String
+    let hash: String
+    let title: String
+    let artist: String
+    let coverURL: URL?
+    /// 时长（秒）
+    let duration: Int
+    let playCount: Int
 }

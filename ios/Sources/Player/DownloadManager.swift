@@ -34,8 +34,6 @@ final class DownloadManager: NSObject, ObservableObject {
     private var doneIDs: Set<String> = []
     /// 归一化「歌名+歌手」→ 已完成（同 sameTrack 规则），供 hash 变体 O(1) 命中。
     private var doneTrackKeys: Set<String> = []
-    /// 🔴 2026-12-06：下载关闭提示的节流时间戳，避免批量下载循环连弹多次。
-    private var lastDisabledPost: Date?
     /// 🔴 2026-11-23(四)卡顿修复：进行中（等待/下载中）的 id + 归一化 key。
     ///    菜单行的「下载中…」判定原来是 `item(for:)` 线性扫全表，574 首歌单每行都扫 → 掉帧。
     private var activeIDs: Set<String> = []
@@ -684,16 +682,6 @@ final class DownloadManager: NSObject, ObservableObject {
             }
         }
 
-        // 🔴 2026-12-06：下载功能整体关闭 —— 不再拉取/保存任何新歌曲，
-        //    点任意下载入口由全局弹窗提示「本应用不提供下载」。已下载的本地曲库不受影响。
-        //    1.2s 节流：「下载全部 / 多选下载」循环里只会弹一次，不会连珠炮刷屏。
-        let now = Date()
-        if lastDisabledPost == nil || now.timeIntervalSince(lastDisabledPost!) > 1.2 {
-            lastDisabledPost = now
-            NotificationCenter.default.post(name: .auroraDownloadDisabled, object: nil)
-        }
-        throw DownloadError.disabled
-
         let resolved = await SourceResolver.resolve(song: song, quality: targetQuality)
         guard let resolved else { throw DownloadError.unresolved }
         // 🔴 脚本内部有 QUALITY_FALLBACK 静默降级链（选 flac24bit 可能只给 128k）。
@@ -740,11 +728,7 @@ final class DownloadManager: NSObject, ObservableObject {
             apply(DownloadItem(song: song, progress: 0, state: .downloading))
             task.resume()
         }
-        // 🔴 v2.9.3：音频落盘后顺手把封面/歌词/写真存好，断网也能看。
-        await saveSidecars(for: song)
-        // 🔴 v3.0.14：在音频同目录再放一份同名 .lrc 歌词 + .jpg 封面（文件 App 可见，
-        //    通用播放器也能识别同名歌词/封面）。metadata 侧车继续保留供 App 离线用。
-        await writeCompanionFiles(song: song, audioURL: destination)
+        // 🔴 2026-12-10：下载只保存音频，不再捆绑封面图/歌词/写真侧车文件。
         return destination
     }
 
@@ -1055,14 +1039,12 @@ enum DownloadError: LocalizedError {
     case unresolved
     case http
     case move
-    case disabled
 
     var errorDescription: String? {
         switch self {
         case .unresolved: return "解析不到播放地址，请检查音源配置"
         case .http: return "下载失败，服务器未返回音频"
         case .move: return "保存到本地失败"
-        case .disabled: return "本应用不提供下载"
         }
     }
 }

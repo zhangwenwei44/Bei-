@@ -747,7 +747,7 @@ struct DiscoverView: View {
         case .ranks: ranksContent
         case .playlists: playlistsContent
         case .artists: artistsContent
-        case .audiobook: audiobookContent
+        case .audiobook: MVView()
         }
     }
 
@@ -1030,29 +1030,6 @@ struct DiscoverView: View {
             }
             .padding(.vertical, 6)
         }
-    }
-
-    // MARK: 听书 Tab — 施工中
-
-    private var audiobookContent: some View {
-        VStack {
-            Spacer()
-            Image(systemName: "hammer.fill")
-                .font(.system(size: 50))
-                .foregroundStyle(AppStyle.secondaryText)
-            Text("听书板块")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(AppStyle.primaryText)
-                .padding(.top, 16)
-            Text("正在施工中！敬请期待！有什么好的建议请QQ群反馈！感谢！！")
-                .font(.system(size: 14))
-                .foregroundStyle(AppStyle.tertiaryText)
-                .padding(.top, 4)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: 推荐 Tab — 完整 Feed 流
@@ -3496,7 +3473,7 @@ enum DiscoverTab: String, CaseIterable, Hashable {
         case .ranks: return "榜单"
         case .playlists: return "歌单"
         case .artists: return "歌手"
-        case .audiobook: return "听书"
+        case .audiobook: return "MV"
         }
     }
 }

@@ -680,6 +680,13 @@ final class PlayerStore: ObservableObject {
         isLoading = true
         isBuffering = false
         artistPhoto = nil
+        // 🔴 切歌瞬间先把旧曲目停下来：解析下一首 URL 期间旧 item 还挂在 player 上，
+        //    若不立即暂停，就会出现「封面/歌词已经切到新歌，听到的还是上一首」。
+        //    新 URL attach 后会按 autoplay 重新起播。
+        if autoplay {
+            player.pause()
+            isPlaying = false
+        }
         refreshArtwork(for: song)
         loadLyrics(for: song)
         // 🔴 v2.7.6：一开始播就把歌手写真预取下来 —— 用户切到歌词页时直接命中缓存，

@@ -2139,8 +2139,11 @@ struct SongMoreMenu: View {
 
     private func startDownload() {
         Haptics.light()
-        // 🔴 2026-12-06：下载功能关闭，不再弹音质选择 / 不再拉取，直接全局弹窗提示。
-        NotificationCenter.default.post(name: .auroraDownloadDisabled, object: nil)
+        if downloads.defaultDownloadQuality == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showQualityPicker = true }
+        } else {
+            Task { _ = try? await downloads.download(song) }
+        }
     }
 }
 

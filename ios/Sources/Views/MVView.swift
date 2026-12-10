@@ -1,0 +1,300 @@
+import SwiftUI
+import AVFoundation
+
+// MARK: - MV 板块
+
+/// 发现页「MV」板块：热门 MV 列表 + 关键词搜索 + 内置播放器。
+/// 数据源为酷狗官方接口；播放地址走 trackermv，key = md5(hash + "kugoumvcloud")，
+/// 不需要设备签名或账号。
+struct MVView: View {
+    @State private var query = ""
+    @State private var items: [MVItem] = []
+    @State private var isLoading = false
+    @State private var errorText: String?
+    @State private var presentPlayer: MVDestination?
+
+    private struct MVDestination: Identifiable {
+        let item: MVItem
+        let url: URL
+        var id: String { item.id }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            searchBar
+
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    if isLoading && items.isEmpty {
+                        ProgressView()
+                            .padding(.top, 60)
+                    } else if items.isEmpty {
+                        emptyState
+                    } else {
+                        ForEach(items) { item in
+                            MVRow(item: item) {
+                                await open(item)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+        }
+        .onAppear {
+            if items.isEmpty { Task { await loadTrending() } }
+        }
+        .sheet(item: $presentPlayer) { dest in
+            MVPlayerView(item: dest.item, url: dest.url)
+        }
+    }
+
+    // MARK: 搜索栏
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14))
+                .foregroundStyle(AppStyle.secondaryText)
+            TextField("搜索 MV", text: $query)
+                .font(.system(size: 13))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(AppStyle.secondaryText.opacity(0.7))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
+        .task(id: query) {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            if q.isEmpty {
+                await loadTrending()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled, q == query.trimmingCharacters(in: .whitespaces) else { return }
+            await search(q)
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "tv.music.note")
+                .font(.system(size: 44))
+                .foregroundStyle(AppStyle.tertiaryText)
+            Text(errorText ?? "没有找到相关 MV")
+                .font(.system(size: 15))
+                .foregroundStyle(AppStyle.secondaryText)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
+    }
+
+    // MARK: 数据加载
+
+    private func loadTrending() async {
+        isLoading = true
+        errorText = nil
+        let list = await KugouClient.shared.trendingMVs()
+        items = list
+        if list.isEmpty {
+            // 热门接口兜底：退化为通用关键词搜索。
+            items = await KugouClient.shared.searchMV(keyword: "热门")
+        }
+        isLoading = false
+    }
+
+    private func search(_ keyword: String) async {
+        isLoading = true
+        errorText = nil
+        items = await KugouClient.shared.searchMV(keyword: keyword)
+        isLoading = false
+    }
+
+    private func open(_ item: MVItem) async {
+        guard let url = await KugouClient.shared.mvVideoURL(hash: item.hash) else {
+            errorText = "MV 解析失败，请稍后再试"
+            return
+        }
+        presentPlayer = MVDestination(item: item, url: url)
+    }
+}
+
+// MARK: - MV 列表行
+
+private struct MVRow: View {
+    let item: MVItem
+    let onTap: () async -> Void
+
+    var body: some View {
+        Button {
+            Task { await onTap() }
+        } label: {
+            HStack(spacing: 12) {
+                ZStack(alignment: .center) {
+                    CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 10,
+                               displayWidth: 168, displayHeight: 96)
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .shadow(radius: 4)
+                    Text(Double(item.duration).clockString)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 5))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(6)
+                }
+                .clipped()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(AppStyle.primaryText)
+                        .lineLimit(2)
+                    Text(item.artist)
+                        .font(.system(size: 13))
+                        .foregroundStyle(AppStyle.secondaryText)
+                        .lineLimit(1)
+                    if item.playCount > 0 {
+                        Text("\(item.playCount) 次播放")
+                            .font(.system(size: 12))
+                            .foregroundStyle(AppStyle.tertiaryText)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(10)
+            .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - MV 播放器
+
+private struct MVPlayerView: View {
+    let item: MVItem
+    let url: URL
+
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model: MVPlayerModel
+    @State private var controlsVisible = true
+
+    init(item: MVItem, url: URL) {
+        self.item = item
+        self.url = url
+        _model = StateObject(wrappedValue: MVPlayerModel(url: url))
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            MVPlayerLayer(player: model.player)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation { controlsVisible.toggle() }
+                }
+
+            if controlsVisible {
+                VStack {
+                    HStack {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(10)
+                                .background(.black.opacity(0.35), in: Circle())
+                        }
+                        Spacer()
+                    }
+                    .padding(16)
+                    Spacer()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title)
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white)
+                            Text(item.artist)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
+                        Spacer()
+                        Button {
+                            model.toggle()
+                        } label: {
+                            Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                                .font(.system(size: 44))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .padding(16)
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+}
+
+/// MV 播放器模型：持有 AVPlayer，退出时暂停释放。
+private final class MVPlayerModel: ObservableObject {
+    let player: AVPlayer
+    @Published var isPlaying = true
+
+    init(url: URL) {
+        player = AVPlayer(url: url)
+        player.play()
+    }
+
+    deinit {
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+    }
+
+    func toggle() {
+        if player.rate == 0 {
+            player.play()
+            isPlaying = true
+        } else {
+            player.pause()
+            isPlaying = false
+        }
+    }
+}
+
+/// AVPlayerLayer 的 SwiftUI 包装（iOS 16 无 VideoPlayer）。
+private struct MVPlayerLayer: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> PlayerLayerView {
+        let view = PlayerLayerView()
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspect
+        return view
+    }
+
+    func updateUIView(_ uiView: PlayerLayerView, context: Context) {}
+}
+
+private final class PlayerLayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
