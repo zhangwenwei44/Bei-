@@ -833,8 +833,11 @@ final class KugouClient {
 
     /// CC_MD5 十六进制（小写）。直接用 CommonCrypto，避免自实现摘要在签名/鉴权接口上出偏差。
     private static func md5Hex(_ text: String) -> String {
+        let data = Data(text.utf8)
         var digest = [UInt8](repeating: 0, count: Int(CC_MD5_DIGEST_LENGTH))
-        _ = CC_MD5(text, CC_LONG(text.utf8.count), &digest)
+        _ = data.withUnsafeBytes { buf in
+            CC_MD5(buf.baseAddress, CC_LONG(data.count), &digest)
+        }
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
