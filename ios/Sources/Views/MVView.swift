@@ -15,7 +15,6 @@ struct MVView: View {
 
     private struct MVDestination: Identifiable {
         let item: MVItem
-        let url: URL
         var id: String { item.id }
     }
 
@@ -33,7 +32,7 @@ struct MVView: View {
                     } else {
                         ForEach(items) { item in
                             MVRow(item: item) {
-                                await open(item)
+                                open(item)
                             }
                         }
                     }
@@ -45,8 +44,9 @@ struct MVView: View {
         .onAppear {
             if items.isEmpty { Task { await loadTrending() } }
         }
-        .sheet(item: $presentPlayer) { dest in
-            MVPlayerView(item: dest.item, url: dest.url)
+        // 🔴 用 fullScreenCover：嵌在发现页 ScrollView 里的 .sheet 在部分机型上不弹出。
+        .fullScreenCover(item: $presentPlayer) { dest in
+            MVPlayerView(item: dest.item)
         }
     }
 
@@ -124,12 +124,9 @@ struct MVView: View {
         isLoading = false
     }
 
-    private func open(_ item: MVItem) async {
-        guard let url = await KugouClient.shared.mvVideoURL(hash: item.hash) else {
-            errorText = "MV 解析失败，请稍后再试"
-            return
-        }
-        presentPlayer = MVDestination(item: item, url: url)
+    private func open(_ item: MVItem) {
+        // 先把播放器页面弹出来，地址在播放器内部异步解析，避免解析期间点击毫无反应。
+        presentPlayer = MVDestination(item: item)
     }
 }
 
@@ -137,11 +134,11 @@ struct MVView: View {
 
 private struct MVRow: View {
     let item: MVItem
-    let onTap: () async -> Void
+    let onTap: () -> Void
 
     var body: some View {
         Button {
-            Task { await onTap() }
+            onTap()
         } label: {
             HStack(spacing: 12) {
                 ZStack(alignment: .center) {
@@ -190,29 +187,41 @@ private struct MVRow: View {
 
 private struct MVPlayerView: View {
     let item: MVItem
-    let url: URL
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: MVPlayerModel
     @State private var controlsVisible = true
 
-    init(item: MVItem, url: URL) {
+    init(item: MVItem) {
         self.item = item
-        self.url = url
-        _model = StateObject(wrappedValue: MVPlayerModel(url: url))
+        _model = StateObject(wrappedValue: MVPlayerModel(item: item))
     }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            MVPlayerLayer(player: model.player)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation { controlsVisible.toggle() }
+            if model.loading {
+                ProgressView()
+                    .tint(.white)
+            } else if let error = model.error {
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 36))
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text(error)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.8))
                 }
+            } else {
+                MVPlayerLayer(player: model.player)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation { controlsVisible.toggle() }
+                    }
+            }
 
-            if controlsVisible {
+            if controlsVisible, !model.loading, model.error == nil {
                 VStack {
                     HStack {
                         Button {
@@ -251,22 +260,43 @@ private struct MVPlayerView: View {
                 .transition(.opacity)
             }
         }
+        .onAppear {
+            Task { await model.load() }
+        }
     }
 }
 
 /// MV 播放器模型：持有 AVPlayer，退出时暂停释放。
+@MainActor
 private final class MVPlayerModel: ObservableObject {
     let player: AVPlayer
-    @Published var isPlaying = true
+    @Published var isPlaying = false
+    @Published var loading = true
+    @Published var error: String?
 
-    init(url: URL) {
-        player = AVPlayer(url: url)
-        player.play()
+    private let item: MVItem
+
+    init(item: MVItem) {
+        self.item = item
+        player = AVPlayer()
     }
 
     deinit {
         player.pause()
         player.replaceCurrentItem(with: nil)
+    }
+
+    func load() async {
+        let url = await KugouClient.shared.mvVideoURL(hash: item.hash)
+        guard let url else {
+            error = "MV 解析失败，请稍后再试"
+            loading = false
+            return
+        }
+        player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        player.play()
+        isPlaying = true
+        loading = false
     }
 
     func toggle() {
