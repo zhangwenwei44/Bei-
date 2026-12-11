@@ -3,19 +3,26 @@ import AVFoundation
 
 // MARK: - MV 板块
 
-/// 发现页「MV」板块：热门 MV 列表 + 关键词搜索 + 内置播放器。
+/// 发现页「MV」板块：多个分区（热门 / 华语 / 经典老歌 / DJ）+ 关键词搜索 + 内置全屏播放器。
 /// 数据源为酷狗官方接口；播放地址走 trackermv，key = md5(hash + "kugoumvcloud")，
 /// 不需要设备签名或账号。
 struct MVView: View {
     @State private var query = ""
-    @State private var items: [MVItem] = []
+    @State private var sections: [MVSection] = []
+    @State private var searchResults: [MVItem] = []
     @State private var isLoading = false
-    @State private var errorText: String?
     @State private var presentPlayer: MVDestination?
 
+    private struct MVSection: Identifiable {
+        let id: String
+        let title: String
+        let items: [MVItem]
+    }
+
     private struct MVDestination: Identifiable {
-        let item: MVItem
-        var id: String { item.id }
+        let queue: [MVItem]
+        let index: Int
+        var id: String { queue[index].id }
     }
 
     var body: some View {
@@ -23,31 +30,38 @@ struct MVView: View {
             searchBar
 
             ScrollView {
-                LazyVStack(spacing: 14) {
-                    if isLoading && items.isEmpty {
+                LazyVStack(spacing: 22) {
+                    if isLoading && sections.isEmpty && searchResults.isEmpty {
                         ProgressView()
                             .padding(.top, 60)
-                    } else if items.isEmpty {
+                    } else if isSearching {
+                        if searchResults.isEmpty {
+                            emptyState
+                        } else {
+                            sectionRow(title: "搜索结果", items: searchResults)
+                        }
+                    } else if sections.isEmpty {
                         emptyState
                     } else {
-                        ForEach(items) { item in
-                            MVRow(item: item) {
-                                open(item)
-                            }
+                        ForEach(sections) { section in
+                            sectionRow(title: section.title, items: section.items)
                         }
                     }
                 }
-                .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
         }
         .onAppear {
-            if items.isEmpty { Task { await loadTrending() } }
+            if sections.isEmpty { Task { await loadSections() } }
         }
         // 🔴 用 fullScreenCover：嵌在发现页 ScrollView 里的 .sheet 在部分机型上不弹出。
         .fullScreenCover(item: $presentPlayer) { dest in
-            MVPlayerView(item: dest.item)
+            MVPlayerView(queue: dest.queue, index: dest.index)
         }
+    }
+
+    private var isSearching: Bool {
+        !query.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     // MARK: 搜索栏
@@ -80,10 +94,7 @@ struct MVView: View {
         .padding(.bottom, 12)
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
-            if q.isEmpty {
-                await loadTrending()
-                return
-            }
+            if q.isEmpty { return }
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, q == query.trimmingCharacters(in: .whitespaces) else { return }
             await search(q)
@@ -95,7 +106,7 @@ struct MVView: View {
             Image(systemName: "tv.music.note")
                 .font(.system(size: 44))
                 .foregroundStyle(AppStyle.tertiaryText)
-            Text(errorText ?? "没有找到相关 MV")
+            Text("没有找到相关 MV")
                 .font(.system(size: 15))
                 .foregroundStyle(AppStyle.secondaryText)
         }
@@ -103,36 +114,68 @@ struct MVView: View {
         .padding(.top, 60)
     }
 
+    // MARK: 分区行
+
+    private func sectionRow(title: String, items: [MVItem]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(AppStyle.primaryText)
+                .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { offset, item in
+                        MVSectionCard(item: item) {
+                            open(queue: items, index: offset)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
     // MARK: 数据加载
 
-    private func loadTrending() async {
+    private func loadSections() async {
         isLoading = true
-        errorText = nil
-        let list = await KugouClient.shared.trendingMVs()
-        items = list
-        if list.isEmpty {
-            // 热门接口兜底：退化为通用关键词搜索。
-            items = await KugouClient.shared.searchMV(keyword: "热门")
+        async let trending = KugouClient.shared.trendingMVs(pageSize: 12)
+        async let huayu = KugouClient.shared.searchMV(keyword: "华语流行", pageSize: 12)
+        async let oldies = KugouClient.shared.searchMV(keyword: "经典老歌", pageSize: 12)
+        async let dj = KugouClient.shared.searchMV(keyword: "热门DJ", pageSize: 12)
+
+        var built: [MVSection] = []
+        let t = await trending
+        if !t.isEmpty {
+            built.append(MVSection(id: "trending", title: "热门 MV", items: t))
         }
+        let grouped: [(String, [MVItem])] = [
+            ("华语流行", await huayu),
+            ("经典老歌", await oldies),
+            ("热门 DJ", await dj),
+        ]
+        for (title, list) in grouped where !list.isEmpty {
+            built.append(MVSection(id: title, title: title, items: list))
+        }
+        sections = built
         isLoading = false
     }
 
     private func search(_ keyword: String) async {
         isLoading = true
-        errorText = nil
-        items = await KugouClient.shared.searchMV(keyword: keyword)
+        searchResults = await KugouClient.shared.searchMV(keyword: keyword, pageSize: 30)
         isLoading = false
     }
 
-    private func open(_ item: MVItem) {
-        // 先把播放器页面弹出来，地址在播放器内部异步解析，避免解析期间点击毫无反应。
-        presentPlayer = MVDestination(item: item)
+    private func open(queue: [MVItem], index: Int) {
+        presentPlayer = MVDestination(queue: queue, index: index)
     }
 }
 
-// MARK: - MV 列表行
+// MARK: - 分区卡片（横向滚动）
 
-private struct MVRow: View {
+private struct MVSectionCard: View {
     let item: MVItem
     let onTap: () -> Void
 
@@ -140,12 +183,12 @@ private struct MVRow: View {
         Button {
             onTap()
         } label: {
-            HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .center) {
                     CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 10,
                                displayWidth: 168, displayHeight: 96)
                     Image(systemName: "play.circle.fill")
-                        .font(.system(size: 30))
+                        .font(.system(size: 28))
                         .foregroundStyle(.white.opacity(0.9))
                         .shadow(radius: 4)
                     Text(Double(item.duration).clockString)
@@ -157,45 +200,40 @@ private struct MVRow: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         .padding(6)
                 }
+                .frame(width: 168, height: 96)
                 .clipped()
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(AppStyle.primaryText)
-                        .lineLimit(2)
-                    Text(item.artist)
-                        .font(.system(size: 13))
-                        .foregroundStyle(AppStyle.secondaryText)
-                        .lineLimit(1)
-                    if item.playCount > 0 {
-                        Text("\(item.playCount) 次播放")
-                            .font(.system(size: 12))
-                            .foregroundStyle(AppStyle.tertiaryText)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(item.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppStyle.primaryText)
+                    .lineLimit(2)
+                    .frame(width: 168, alignment: .leading)
+                Text(item.artist)
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppStyle.secondaryText)
+                    .lineLimit(1)
+                    .frame(width: 168, alignment: .leading)
             }
-            .padding(10)
-            .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - MV 播放器
+// MARK: - MV 播放器（全屏 + 上一首 / 下一首）
 
 private struct MVPlayerView: View {
-    let item: MVItem
+    let queue: [MVItem]
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: MVPlayerModel
     @State private var controlsVisible = true
 
-    init(item: MVItem) {
-        self.item = item
-        _model = StateObject(wrappedValue: MVPlayerModel(item: item))
+    init(queue: [MVItem], index: Int) {
+        self.queue = queue
+        _model = StateObject(wrappedValue: MVPlayerModel(queue: queue, index: index))
     }
+
+    private var current: MVItem { model.queue[model.index] }
 
     var body: some View {
         ZStack {
@@ -215,7 +253,7 @@ private struct MVPlayerView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
                     Button {
-                        Task { await model.load() }
+                        Task { await model.loadCurrent() }
                     } label: {
                         Text("重试")
                             .font(.system(size: 15, weight: .semibold))
@@ -233,7 +271,7 @@ private struct MVPlayerView: View {
                     }
             }
 
-            // 顶部关闭按钮：加载 / 失败 / 播放任何状态下都常驻，避免失败后页面卡死退不出。
+            // 顶部关闭按钮：任何状态下都常驻，避免失败后页面卡死退不出。
             VStack {
                 HStack {
                     Button {
@@ -252,60 +290,98 @@ private struct MVPlayerView: View {
             }
 
             if controlsVisible, !model.loading, model.error == nil {
-                VStack {
-                    Spacer()
+                VStack(spacing: 14) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.title)
+                            Text(current.title)
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(.white)
-                            Text(item.artist)
+                                .lineLimit(2)
+                            Text(current.artist)
                                 .font(.system(size: 13))
                                 .foregroundStyle(.white.opacity(0.7))
                         }
                         Spacer()
+                    }
+
+                    HStack(spacing: 28) {
+                        Button {
+                            model.previous()
+                        } label: {
+                            Image(systemName: "backward.fill")
+                                .font(.system(size: 26))
+                                .foregroundStyle(model.canPrev ? .white : .white.opacity(0.3))
+                        }
+                        .disabled(!model.canPrev)
+
                         Button {
                             model.toggle()
                         } label: {
                             Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 44))
+                                .font(.system(size: 52))
                                 .foregroundStyle(.white)
                         }
+
+                        Button {
+                            model.next()
+                        } label: {
+                            Image(systemName: "forward.fill")
+                                .font(.system(size: 26))
+                                .foregroundStyle(model.canNext ? .white : .white.opacity(0.3))
+                        }
+                        .disabled(!model.canNext)
                     }
-                    .padding(16)
                 }
-                .transition(.opacity)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .bottom)
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom))
             }
         }
         .onAppear {
-            Task { await model.load() }
+            Task { await model.loadCurrent() }
         }
     }
 }
 
-/// MV 播放器模型：持有 AVPlayer，退出时暂停释放。
+/// MV 播放器模型：持有队列与当前位置，支持上一首 / 下一首；退出时暂停释放。
 @MainActor
 private final class MVPlayerModel: ObservableObject {
     let player: AVPlayer
+    let queue: [MVItem]
+    @Published var index: Int
     @Published var isPlaying = false
     @Published var loading = true
     @Published var error: String?
 
-    private let item: MVItem
+    var canPrev: Bool { index > 0 }
+    var canNext: Bool { index < queue.count - 1 }
 
-    init(item: MVItem) {
-        self.item = item
+    private var endObserver: NSObjectProtocol?
+
+    init(queue: [MVItem], index: Int) {
+        self.queue = queue
+        self.index = index
         player = AVPlayer()
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.next() }
+        }
     }
 
     deinit {
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         player.pause()
         player.replaceCurrentItem(with: nil)
     }
 
-    func load() async {
+    func loadCurrent() async {
+        guard queue.indices.contains(index) else { return }
         loading = true
         error = nil
+        let item = queue[index]
         let result = await KugouClient.shared.mvVideoURL(hash: item.hash)
         guard let url = result.url else {
             error = result.error ?? "MV 解析失败，请稍后再试"
@@ -316,6 +392,18 @@ private final class MVPlayerModel: ObservableObject {
         player.play()
         isPlaying = true
         loading = false
+    }
+
+    func previous() {
+        guard canPrev else { return }
+        index -= 1
+        Task { await loadCurrent() }
+    }
+
+    func next() {
+        guard canNext else { return }
+        index += 1
+        Task { await loadCurrent() }
     }
 
     func toggle() {
@@ -336,7 +424,7 @@ private struct MVPlayerLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.videoGravity = .resizeAspectFill
         return view
     }
 
