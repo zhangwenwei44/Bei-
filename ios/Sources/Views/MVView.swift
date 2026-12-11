@@ -1,9 +1,10 @@
 import SwiftUI
 import AVFoundation
+import UIKit
 
 // MARK: - MV 板块
 
-/// 发现页「MV」板块：多个分区（热门 / 华语 / 经典老歌 / DJ）+ 关键词搜索 + 内置全屏播放器。
+/// 发现页「MV」板块：多个分区（热门 / 华语 / 经典老歌 / DJ）+ 关键词搜索 + 内置横屏全屏播放器。
 /// 数据源为酷狗官方接口；播放地址走 trackermv，key = md5(hash + "kugoumvcloud")，
 /// 不需要设备签名或账号。
 struct MVView: View {
@@ -11,18 +12,11 @@ struct MVView: View {
     @State private var sections: [MVSection] = []
     @State private var searchResults: [MVItem] = []
     @State private var isLoading = false
-    @State private var presentPlayer: MVDestination?
 
     private struct MVSection: Identifiable {
         let id: String
         let title: String
         let items: [MVItem]
-    }
-
-    private struct MVDestination: Identifiable {
-        let queue: [MVItem]
-        let index: Int
-        var id: String { queue[index].id }
     }
 
     var body: some View {
@@ -53,10 +47,6 @@ struct MVView: View {
         }
         .onAppear {
             if sections.isEmpty { Task { await loadSections() } }
-        }
-        // 🔴 用 fullScreenCover：嵌在发现页 ScrollView 里的 .sheet 在部分机型上不弹出。
-        .fullScreenCover(item: $presentPlayer) { dest in
-            MVPlayerView(queue: dest.queue, index: dest.index)
         }
     }
 
@@ -169,7 +159,7 @@ struct MVView: View {
     }
 
     private func open(queue: [MVItem], index: Int) {
-        presentPlayer = MVDestination(queue: queue, index: index)
+        MVPresenter.shared.present(queue: queue, index: index)
     }
 }
 
@@ -219,12 +209,11 @@ private struct MVSectionCard: View {
     }
 }
 
-// MARK: - MV 播放器（全屏 + 上一首 / 下一首）
+// MARK: - MV 横屏全屏播放器
 
 private struct MVPlayerView: View {
     let queue: [MVItem]
 
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var model: MVPlayerModel
     @State private var controlsVisible = true
 
@@ -275,7 +264,7 @@ private struct MVPlayerView: View {
             VStack {
                 HStack {
                     Button {
-                        dismiss()
+                        MVPresenter.shared.dismiss()
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 18, weight: .semibold))
@@ -338,7 +327,15 @@ private struct MVPlayerView: View {
             }
         }
         .onAppear {
+            // 进入横屏播放器：方向锁允许横屏并强制旋转到横屏；屏幕常亮。
+            OrientationLock.shared.enterLandscape()
+            IdleTimerKeeper.shared.set("player-landscape", true)
             Task { await model.loadCurrent() }
+        }
+        .onDisappear {
+            // 退出时恢复竖屏 + 取消常亮。
+            OrientationLock.shared.exitLandscape()
+            IdleTimerKeeper.shared.set("player-landscape", false)
         }
     }
 }
@@ -434,4 +431,61 @@ private struct MVPlayerLayer: UIViewRepresentable {
 private final class PlayerLayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+// MARK: - MV 播放器 UIKit 呈现器
+
+/// 🔴 横屏播放器必须用 UIKit 级 present() 呈现（UIHostingController + .fullScreen），
+/// 不能用 SwiftUI fullScreenCover：强制旋转后 cover 的命中测试区不随旋转更新，
+/// 横屏里返回 / 切歌按钮会点不到（与主播放页同一套方案）。
+private final class MVPresenter {
+    static let shared = MVPresenter()
+    private weak var currentVC: UIViewController?
+    private init() {}
+
+    private var mainWindow: UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { w in
+                let s = w.screen.bounds
+                return w.bounds.width > 0
+                    && abs(w.bounds.width - s.width) < 1
+                    && abs(w.bounds.height - s.height) < 1
+            }
+    }
+
+    private var rootViewController: UIViewController? {
+        mainWindow?.rootViewController
+    }
+
+    func present(queue: [MVItem], index: Int) {
+        guard currentVC == nil, let root = rootViewController,
+              root.presentedViewController == nil else { return }
+        let host = MVHostingController(rootView: MVPlayerView(queue: queue, index: index))
+        host.modalPresentationStyle = .fullScreen
+        host.modalTransitionStyle = .crossDissolve
+        host.modalPresentationCapturesStatusBarAppearance = true
+        currentVC = host
+        root.present(host, animated: true, completion: nil)
+    }
+
+    func dismiss() {
+        guard let vc = currentVC else { return }
+        currentVC = nil
+        vc.dismiss(animated: true, completion: nil)
+    }
+}
+
+private final class MVHostingController<Content: View>: UIHostingController<Content> {
+    override var prefersHomeIndicatorAutoHidden: Bool {
+        OrientationLock.shared.isLandscapePlayer
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        setNeedsStatusBarAppearanceUpdate()
+    }
 }
