@@ -322,13 +322,12 @@ private struct MVPlayerView: View {
                     }
                 }
                 .padding(16)
-                .frame(maxWidth: .infinity, alignment: .bottom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .background(LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom))
             }
         }
         .onAppear {
-            // 进入横屏播放器：方向锁允许横屏并强制旋转到横屏；屏幕常亮。
-            OrientationLock.shared.enterLandscape()
+            // 屏幕常亮；横屏旋转由 MVPresenter 呈现完成后触发，避免与呈现动画竞争。
             IdleTimerKeeper.shared.set("player-landscape", true)
             Task { await model.loadCurrent() }
         }
@@ -421,16 +420,27 @@ private struct MVPlayerLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspectFill
+        view.playerLayer.videoGravity = .resizeAspect
         return view
     }
 
-    func updateUIView(_ uiView: PlayerLayerView, context: Context) {}
+    func updateUIView(_ uiView: PlayerLayerView, context: Context) {
+        uiView.playerLayer.player = player
+        uiView.playerLayer.videoGravity = .resizeAspect
+        uiView.setNeedsLayout()
+    }
 }
 
 private final class PlayerLayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // 🔴 横屏旋转后强制把 AVPlayerLayer 帧对齐到视图 bounds，
+        // 否则层会残留呈现前的竖屏几何，出现左右黑边 / 画面拉伸错位。
+        playerLayer.frame = bounds
+    }
 }
 
 // MARK: - MV 播放器 UIKit 呈现器
@@ -467,7 +477,15 @@ private final class MVPresenter {
         host.modalTransitionStyle = .crossDissolve
         host.modalPresentationCapturesStatusBarAppearance = true
         currentVC = host
-        root.present(host, animated: true, completion: nil)
+        root.present(host, animated: true) {
+            // 🔴 等呈现动画结束、视图完成首帧布局后再转横屏；
+            // 提前旋转会让 SwiftUI 视图按竖屏几何锁定，控制条与视频层错位。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+                OrientationLock.shared.enterLandscape()
+            }
+        }
     }
 
     func dismiss() {
