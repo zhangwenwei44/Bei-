@@ -1125,6 +1125,15 @@ final class PlayerStore: ObservableObject {
         isPlaying ? pause() : play()
     }
 
+    /// 退出 MV 等覆盖层后，把迷你条快照从当前歌曲重新刷一遍，避免残留旧状态。
+    func refreshMiniSnapshot() {
+        mini.song = current
+        mini.isPlaying = isPlaying
+        mini.isLoading = isBuffering
+        mini.sourceName = sourceName
+        mini.qualityName = bitrateLabel
+    }
+
     /// 🔴 自动续播统一入口（来电/Siri 打断结束、网络恢复、蓝牙路由回来）。
     ///
     /// 此前这几条恢复路径只调用 `player.play()`，没有把 `isPlaying` 复位为 true：

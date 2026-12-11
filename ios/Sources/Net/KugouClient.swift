@@ -782,6 +782,49 @@ final class KugouClient {
         let error: String?
     }
 
+    /// MV 清晰度候选：label 展示名，url 播放地址。
+    struct MVQuality: Identifiable {
+        let id: String
+        let label: String
+        let url: URL
+    }
+
+    /// 解析某支 MV 的全部可用清晰度（按 超清→高清→标清→流畅→低清 排序），取不到返回空。
+    func mvQualityOptions(hash: String) async -> [MVQuality] {
+        let key = Self.md5Hex("\(hash)kugoumvcloud")
+        let query = "cmd=100&pid=6&ext=mp4&hash=\(hash)&quality=-1&key=\(key)&backupdomain=1"
+        let manifestURLs = [
+            URL(string: "https://trackermv.kugou.com/interface/index?\(query)"),
+            URL(string: "http://trackermv.kugou.com/interface/index?\(query)"),
+        ].compactMap { $0 }
+
+        let qualityMeta: [(code: String, label: String)] = [
+            ("sq", "超清"), ("hd", "高清"), ("sd", "标清"), ("rq", "流畅"), ("le", "低清"),
+        ]
+        for manifest in manifestURLs {
+            let json: [String: Any]
+            do {
+                json = try await fetchJSON(url: manifest)
+            } catch {
+                Log.error("MV", "manifest \(manifest.scheme) 请求失败：\(error.localizedDescription)")
+                continue
+            }
+            guard let mvdata = json["mvdata"] as? [String: Any] else { return [] }
+            var options: [MVQuality] = []
+            for meta in qualityMeta {
+                guard let group = mvdata[meta.code] as? [String: Any] else { continue }
+                var candidates: [String] = []
+                if let down = Self.string(group["downurl"]) { candidates.append(down) }
+                if let backups = group["backupdownurl"] as? [String] { candidates.append(contentsOf: backups) }
+                if let first = candidates.compactMap({ URL(string: $0) }).first {
+                    options.append(MVQuality(id: meta.code, label: meta.label, url: first))
+                }
+            }
+            return options
+        }
+        return []
+    }
+
     /// 取 MV 播放地址（trackermv，key = md5(hash + "kugoumvcloud")，无需设备签名/账号）。优先高清，依次降级。
     func mvVideoURL(hash: String) async -> MVResolveResult {
         let key = Self.md5Hex("\(hash)kugoumvcloud")

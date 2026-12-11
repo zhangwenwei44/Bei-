@@ -241,9 +241,9 @@ private struct MVListRow: View {
         } label: {
             HStack(spacing: 12) {
                 ZStack(alignment: .center) {
-                    CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 5,
-                               displayWidth: 120, displayHeight: 68)
-                        .frame(width: 120, height: 68)
+                    CoverImage(url: item.coverURL, seed: item.title, size: 128, corner: 5,
+                               displayWidth: 128, displayHeight: 72)
+                        .frame(width: 128, height: 72)
                         .clipped()
                     Image(systemName: "play.circle.fill")
                         .font(.system(size: 24))
@@ -259,15 +259,18 @@ private struct MVListRow: View {
                         .padding(5)
                 }
 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(item.title)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(AppStyle.primaryText)
-                        .lineLimit(2)
+                        .lineLimit(1)
                     Text(item.artist)
                         .font(.system(size: 12))
                         .foregroundStyle(AppStyle.secondaryText)
                         .lineLimit(1)
+                    Text(Double(item.duration).clockString)
+                        .font(.system(size: 11))
+                        .foregroundStyle(AppStyle.tertiaryText)
                 }
                 Spacer(minLength: 0)
             }
@@ -476,6 +479,18 @@ private struct MVPlayerView: View {
                                     .disabled(!model.canNext)
                                 }
                                 Spacer()
+                                // 画面质量选择：在列表按钮前面，循环切换可用清晰度。
+                                Button {
+                                    poke()
+                                    model.cycleQuality()
+                                } label: {
+                                    Text(model.currentQuality?.label ?? "高清")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.85))
+                                        .padding(.horizontal, 10)
+                                        .frame(height: 44)
+                                        .contentShape(Rectangle())
+                                }
                                 Button {
                                     hideTask?.cancel()
                                     showList = true
@@ -526,9 +541,10 @@ private struct MVPlayerView: View {
         }
         .onDisappear {
             hideTask?.cancel()
-            // 退出时恢复竖屏 + 取消常亮。
+            // 退出时恢复竖屏 + 取消常亮 + 重刷迷你条快照。
             OrientationLock.shared.exitLandscape()
             IdleTimerKeeper.shared.set("player-landscape", false)
+            PlayerStore.shared.refreshMiniSnapshot()
         }
     }
 }
@@ -667,6 +683,12 @@ private final class MVPlayerModel: ObservableObject {
     @Published var error: String?
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
+    @Published var qualities: [KugouClient.MVQuality] = []
+    @Published var qualityIndex: Int = 0
+
+    var currentQuality: KugouClient.MVQuality? {
+        qualities.indices.contains(qualityIndex) ? qualities[qualityIndex] : nil
+    }
 
     var usesAudio: Bool { !audioRows.isEmpty }
     var canPrev: Bool { usesAudio ? audioIndex > 0 : mvIndex > 0 }
@@ -715,18 +737,31 @@ private final class MVPlayerModel: ObservableObject {
         currentTime = 0
         duration = 0
         let item = mvQueue[mvIndex]
-        let result = await KugouClient.shared.mvVideoURL(hash: item.hash)
-        guard let url = result.url else {
-            error = result.error ?? "MV 解析失败，请稍后再试"
+        let options = await KugouClient.shared.mvQualityOptions(hash: item.hash)
+        guard let first = options.first else {
+            error = "MV 解析失败，请稍后再试"
             loading = false
             return
         }
-        let avItem = AVPlayerItem(url: url)
+        qualities = options
+        qualityIndex = 0
+        let avItem = AVPlayerItem(url: first.url)
         player.replaceCurrentItem(with: avItem)
         installTimeObserver()
         player.play()
         isPlaying = true
         loading = false
+    }
+
+    /// 循环切换可用清晰度（只有一档时不响应）。
+    func cycleQuality() {
+        guard qualities.count > 1 else { return }
+        qualityIndex = (qualityIndex + 1) % qualities.count
+        guard let q = currentQuality else { return }
+        let avItem = AVPlayerItem(url: q.url)
+        player.replaceCurrentItem(with: avItem)
+        player.play()
+        isPlaying = true
     }
 
     func previous() {
