@@ -278,6 +278,8 @@ private struct MVPlayerView: View {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(.white)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         Text("\(current.title) - \(current.artist)")
                             .font(.system(size: 16, weight: .semibold))
@@ -390,11 +392,20 @@ private struct MVPlayerView: View {
                     }
                 }
             }
-        }
-        .sheet(isPresented: $showList) {
-            MVQueueList(queue: model.queue, currentIndex: model.index) { idx in
-                model.jump(to: idx)
-                showList = false
+
+            // 右侧队列面板（覆盖在视频上方）
+            if showList {
+                HStack(spacing: 0) {
+                    Color.black.opacity(0.35)
+                        .contentShape(Rectangle())
+                        .onTapGesture { showList = false }
+                    MVQueuePanel(queue: model.queue, currentIndex: model.index) { idx in
+                        model.jump(to: idx)
+                        showList = false
+                    }
+                    .frame(width: 300)
+                }
+                .ignoresSafeArea()
             }
         }
         .onAppear {
@@ -411,44 +422,61 @@ private struct MVPlayerView: View {
 }
 
 /// 横屏播放器内的队列列表（底部弹出）。
-private struct MVQueueList: View {
+/// 右侧悬浮队列面板：覆盖在视频上方，行内显示封面缩略图 + 歌名 + 歌手。
+private struct MVQueuePanel: View {
     let queue: [MVItem]
     let currentIndex: Int
     let onPick: (Int) -> Void
 
     var body: some View {
-        CompatNavigationStack {
-            List {
-                ForEach(Array(queue.enumerated()), id: \.element.id) { offset, item in
-                    Button {
-                        onPick(offset)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text("\(offset + 1)")
-                                .font(.system(size: 13))
-                                .foregroundStyle(offset == currentIndex ? AppStyle.accent : AppStyle.secondaryText)
-                                .frame(width: 20)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.title)
-                                    .font(.system(size: 14, weight: offset == currentIndex ? .semibold : .regular))
-                                    .foregroundStyle(AppStyle.primaryText)
-                                Text(item.artist)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(AppStyle.secondaryText)
+        VStack(spacing: 0) {
+            HStack {
+                Text("MV 列表")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(Array(queue.enumerated()), id: \.element.id) { offset, item in
+                        Button {
+                            onPick(offset)
+                        } label: {
+                            HStack(spacing: 12) {
+                                CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 8,
+                                           displayWidth: 72, displayHeight: 44)
+                                    .frame(width: 72, height: 44)
+                                    .clipped()
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(item.title)
+                                        .font(.system(size: 14, weight: offset == currentIndex ? .semibold : .regular))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text(item.artist)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.white.opacity(0.65))
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if offset == currentIndex {
+                                    Image(systemName: "speaker.wave.2.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(AppStyle.accent)
+                                }
                             }
-                            Spacer()
-                            if offset == currentIndex {
-                                Image(systemName: "speaker.wave.2.fill")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(AppStyle.accent)
-                            }
+                            .padding(.horizontal, 16)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 8)
             }
-            .navigationTitle("MV 列表")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .frame(maxHeight: .infinity)
+        .background(Color.black.opacity(0.92))
     }
 }
 
@@ -649,9 +677,13 @@ private final class MVPresenter {
     }
 
     func dismiss() {
-        guard let vc = currentVC else { return }
+        // 优先收编强引用的 VC；兜底取最顶层 presented VC，避免弱引用丢失导致返回无反应。
+        let target = currentVC ?? rootViewController?.presentedViewController
         currentVC = nil
-        vc.dismiss(animated: true, completion: nil)
+        guard let vc = target else { return }
+        vc.dismiss(animated: true) {
+            OrientationLock.shared.exitLandscape()
+        }
     }
 }
 
