@@ -330,12 +330,11 @@ struct PlaylistVinylSection: View {
         // 🔴 v3.2.8：判定放宽 —— 队列来源对不上、但当前播放的歌确实属于这张歌单（有缓存）时也转。
         let spinning = currentIsPlaying
         return VinylDisc(size: discSize, isSpinning: spinning,
-                  coverURL: current?.coverURL ?? store.current?.artworkURL,
-                  fallbackKeys: current.map { coverKeys[$0.id] ?? [$0.id] } ?? [],
-                  seed: current?.name ?? "playlist-peek",
+                  coverURL: store.current?.artworkURL,
+                  fallbackKeys: store.current?.coverFallbackKeys ?? [],
+                  seed: store.current?.cleanTitle ?? "playlist-peek",
                   hasShadow: false,
-                  retainPrevious: true,
-                  overrideImage: current.flatMap { covers.image(for: Self.listID($0)) })
+                  retainPrevious: true)
             .frame(width: discSize, height: discSize)
             .offset(x: cardSize - discSize + discPeek)
             .animation(.spring(response: 0.34, dampingFraction: 0.8), value: current?.id)
@@ -357,11 +356,10 @@ struct PlaylistVinylSection: View {
             HStack(spacing: 12) {
                 ForEach(queue) { playlist in
                     VinylDisc(size: discSize, isSpinning: false,
-                              coverURL: playlist.coverURL ?? store.current?.artworkURL,
-                              fallbackKeys: coverKeys[playlist.id] ?? [playlist.id],
-                              seed: playlist.name,
-                              hasShadow: false,
-                              overrideImage: covers.image(for: Self.listID(playlist)))
+                              coverURL: store.current?.artworkURL,
+                              fallbackKeys: store.current?.coverFallbackKeys ?? [],
+                              seed: store.current?.cleanTitle ?? "vinyl",
+                              hasShadow: false)
                         .frame(width: discSize, height: discSize)
                         .contentShape(Circle())
                         .onTapGesture { absorb(playlist) }

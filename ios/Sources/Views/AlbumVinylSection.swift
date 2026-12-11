@@ -234,9 +234,9 @@ struct AlbumVinylSection: View {
     private var peekDisc: some View {
         let spinning = currentIsPlaying
         return VinylDisc(size: discSize, isSpinning: spinning,
-                  coverURL: current?.coverURL ?? store.current?.artworkURL,
-                  fallbackKeys: current.map { coverKeys(for: $0) } ?? [],
-                  seed: current?.name ?? "album-peek",
+                  coverURL: store.current?.artworkURL,
+                  fallbackKeys: store.current?.coverFallbackKeys ?? [],
+                  seed: store.current?.cleanTitle ?? "album-peek",
                   hasShadow: false,
                   retainPrevious: true)
             .frame(width: discSize, height: discSize)
@@ -272,9 +272,9 @@ struct AlbumVinylSection: View {
             HStack(spacing: 12) {
                 ForEach(queue) { album in
                     VinylDisc(size: discSize, isSpinning: false,
-                              coverURL: album.coverURL ?? store.current?.artworkURL,
-                              fallbackKeys: coverKeys(for: album),
-                              seed: album.name,
+                              coverURL: store.current?.artworkURL,
+                              fallbackKeys: store.current?.coverFallbackKeys ?? [],
+                              seed: store.current?.cleanTitle ?? "vinyl",
                               hasShadow: false)
                         .frame(width: discSize, height: discSize)
                         .contentShape(Circle())

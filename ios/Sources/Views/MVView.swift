@@ -179,6 +179,8 @@ struct MVView: View {
     }
 
     private func open(queue: [MVItem], index: Int) {
+        // 🔴 v3.4.20：进 MV 前先暂停音频，避免搜索页 / 分区卡片点进来时歌曲与 MV 同时播放重音。
+        PlayerStore.shared.pause()
         MVPresenter.shared.present(queue: queue, index: index)
     }
 }
@@ -936,6 +938,8 @@ private final class MVPresenter {
     }
 
     func present(queue: [MVItem], index: Int, audioQueue: [AudioRow] = [], audioIndex: Int = -1) {
+        // 🔴 兜底：任何入口进横屏 MV 前都先暂停音频，杜绝两边同时出声。
+        PlayerStore.shared.pause()
         guard currentVC == nil, let top = topmostViewController else { return }
         let host = MVHostingController(rootView: MVPlayerView(
             queue: queue, index: index, audioQueue: audioQueue, audioIndex: audioIndex))
