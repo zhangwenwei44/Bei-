@@ -481,16 +481,6 @@ struct PlayerView: View {
                         .layoutPriority(1)
                 }
                 .buttonStyle(.plain)
-                // 🔴 v3.4.14：歌手名后加 MV 标签，点击按「歌名 - 歌手」搜索并播放这首的 MV。
-                Button { openMV() } label: {
-                    Text("MV")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                }
-                .buttonStyle(.plain)
                 vipPill
                 // 🔴 2026-11-22：歌手名后面显示当前音源标签（如「酷狗音乐」「洛雪独家」）。
                 if !store.sourceName.isEmpty {
@@ -505,6 +495,16 @@ struct PlayerView: View {
                 // 🔴 v2.9.16：音质胶囊改成**可点击**（点击换音质），
                 // 音质入口从动作行挪到这里。档位名由 QualityPill 自己订阅 SourceStore。
                 QualityPill(statusText: qualityStatusText) { moreSheet = .quality }
+                // 🔴 v3.4.15：MV 标签放在音质标签后面，点击按「歌名 - 歌手」搜索并播放这首的 MV。
+                Button { openMV() } label: {
+                    Text("MV")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

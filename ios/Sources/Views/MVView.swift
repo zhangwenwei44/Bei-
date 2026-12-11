@@ -277,10 +277,21 @@ private struct MVListRow: View {
     }
 }
 
+// MARK: - 当前歌曲列表行（从音乐播放页带入，供右侧面板展示）
+
+struct AudioRow: Identifiable {
+    let id: String
+    let title: String
+    let artist: String
+    let coverURL: URL?
+}
+
 // MARK: - MV 横屏全屏播放器
 
 private struct MVPlayerView: View {
     let queue: [MVItem]
+    let audioQueue: [AudioRow]
+    let audioIndex: Int
 
     @StateObject private var model: MVPlayerModel
     @State private var chromeVisible = true
@@ -289,8 +300,10 @@ private struct MVPlayerView: View {
     @State private var scrubValue: Double = 0
     @State private var hideTask: Task<Void, Never>?
 
-    init(queue: [MVItem], index: Int) {
+    init(queue: [MVItem], index: Int, audioQueue: [AudioRow] = [], audioIndex: Int = -1) {
         self.queue = queue
+        self.audioQueue = audioQueue
+        self.audioIndex = audioIndex
         _model = StateObject(wrappedValue: MVPlayerModel(queue: queue, index: index))
     }
 
@@ -477,7 +490,7 @@ private struct MVPlayerView: View {
                             }
                         }
                         .padding(.horizontal, 18)
-                        .padding(.bottom, 24)
+                        .padding(.bottom, 36)
                     }
                 }
             }
@@ -488,11 +501,19 @@ private struct MVPlayerView: View {
                     Color.black.opacity(0.35)
                         .contentShape(Rectangle())
                         .onTapGesture { showList = false }
-                    MVQueuePanel(queue: model.queue, currentIndex: model.index) { idx in
-                        model.jump(to: idx)
-                        showList = false
+                    if audioQueue.isEmpty {
+                        MVQueuePanel(queue: model.queue, currentIndex: model.index) { idx in
+                            model.jump(to: idx)
+                            showList = false
+                        }
+                        .frame(width: 300)
+                    } else {
+                        AudioQueuePanel(rows: audioQueue, currentIndex: audioIndex) { row in
+                            Task { await model.searchAndPlay(title: row.title, artist: row.artist) }
+                            showList = false
+                        }
+                        .frame(width: 300)
                     }
-                    .frame(width: 300)
                 }
                 .ignoresSafeArea()
             }
@@ -571,11 +592,69 @@ private struct MVQueuePanel: View {
     }
 }
 
+/// 从音乐播放页带入的当前歌曲列表面板：行内显示封面 + 歌名 + 歌手，点按搜该曲 MV 播放。
+private struct AudioQueuePanel: View {
+    let rows: [AudioRow]
+    let currentIndex: Int
+    let onPick: (AudioRow) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("当前播放列表")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { offset, row in
+                        Button {
+                            onPick(row)
+                        } label: {
+                            HStack(spacing: 12) {
+                                CoverImage(url: row.coverURL, seed: row.title, size: 120, corner: 8,
+                                           displayWidth: 72, displayHeight: 44)
+                                    .frame(width: 72, height: 44)
+                                    .clipped()
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(row.title)
+                                        .font(.system(size: 14, weight: offset == currentIndex ? .semibold : .regular))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text(row.artist)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.white.opacity(0.65))
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if offset == currentIndex {
+                                    Image(systemName: "speaker.wave.2.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(AppStyle.accent)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .background(Color.black.opacity(0.92))
+    }
+}
+
 /// MV 播放器模型：持有队列与当前位置，支持上一首 / 下一首、拖动进度；退出时暂停释放。
 @MainActor
 private final class MVPlayerModel: ObservableObject {
     let player: AVPlayer
-    let queue: [MVItem]
+    var queue: [MVItem]
     @Published var index: Int
     @Published var isPlaying = false
     @Published var loading = true
@@ -646,6 +725,20 @@ private final class MVPlayerModel: ObservableObject {
         guard queue.indices.contains(target), target != index else { return }
         index = target
         Task { await loadCurrent() }
+    }
+
+    /// 点当前歌曲列表里的某一首：按「歌名 + 歌手」重新搜 MV 并替换队列播放。
+    func searchAndPlay(title: String, artist: String) async {
+        let keyword = [title, artist]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !keyword.isEmpty else { return }
+        let results = await KugouClient.shared.searchMV(keyword: keyword, pageSize: 20)
+        guard !results.isEmpty else { return }
+        queue = results
+        index = 0
+        await loadCurrent()
     }
 
     func toggle() {
@@ -746,9 +839,10 @@ private final class MVPresenter {
         return vc
     }
 
-    func present(queue: [MVItem], index: Int) {
+    func present(queue: [MVItem], index: Int, audioQueue: [AudioRow] = [], audioIndex: Int = -1) {
         guard currentVC == nil, let top = topmostViewController else { return }
-        let host = MVHostingController(rootView: MVPlayerView(queue: queue, index: index))
+        let host = MVHostingController(rootView: MVPlayerView(
+            queue: queue, index: index, audioQueue: audioQueue, audioIndex: audioIndex))
         host.modalPresentationStyle = .fullScreen
         host.modalTransitionStyle = .crossDissolve
         host.modalPresentationCapturesStatusBarAppearance = true
@@ -769,9 +863,9 @@ private final class MVPresenter {
         let target = currentVC ?? topmostViewController
         currentVC = nil
         guard let vc = target else { return }
-        vc.dismiss(animated: true) {
-            OrientationLock.shared.exitLandscape()
-        }
+        // 🔴 先强制转回竖屏再 dismiss，避免退出时先露一段横屏的音乐播放器。
+        OrientationLock.shared.exitLandscape()
+        vc.dismiss(animated: true)
     }
 }
 
@@ -782,15 +876,25 @@ final class MVPlayerLauncher {
     private init() {}
 
     func play(title: String, artist: String) {
+        // 🔴 v3.4.15：进入 MV 前先暂停当前音频，避免 MV 与歌曲同时播放出现重音。
+        PlayerStore.shared.pause()
+
         let keyword = [title, artist]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         guard !keyword.isEmpty else { return }
+
+        // 🔴 把当前歌曲列表一起带入 MV 播放器右侧面板展示。
+        let rows: [AudioRow] = PlayerStore.shared.queue.map { song in
+            AudioRow(id: song.id, title: song.cleanTitle, artist: song.artist, coverURL: song.artworkURL)
+        }
+        let currentIdx = PlayerStore.shared.currentIndex
+
         Task {
             let results = await KugouClient.shared.searchMV(keyword: keyword, pageSize: 20)
             guard !results.isEmpty else { return }
-            MVPresenter.shared.present(queue: results, index: 0)
+            MVPresenter.shared.present(queue: results, index: 0, audioQueue: rows, audioIndex: currentIdx)
         }
     }
 }
