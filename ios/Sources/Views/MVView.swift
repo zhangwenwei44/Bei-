@@ -219,6 +219,7 @@ private struct MVPlayerView: View {
     @State private var showList = false
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
+    @State private var hideTask: Task<Void, Never>?
 
     init(queue: [MVItem], index: Int) {
         self.queue = queue
@@ -226,6 +227,21 @@ private struct MVPlayerView: View {
     }
 
     private var current: MVItem { model.queue[model.index] }
+
+    /// 闲置 3.5 秒后自动隐藏整套控件；有新操作则重置计时。
+    private func scheduleAutoHide() {
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if !Task.isCancelled { chromeVisible = false }
+        }
+    }
+
+    /// 有操作时：保持控件可见并重新计时自动隐藏。
+    private func poke() {
+        chromeVisible = true
+        scheduleAutoHide()
+    }
     private var displayTime: Double { isScrubbing ? scrubValue : model.currentTime }
     private var progress: Double {
         guard model.duration > 0 else { return 0 }
@@ -263,8 +279,13 @@ private struct MVPlayerView: View {
             } else {
                 MVPlayerLayer(player: model.player)
                     .ignoresSafeArea()
+
+                // 透明触控层：点视频切显隐控件；置于控件下层，避免遮挡按钮命中。
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
                     .onTapGesture {
                         withAnimation { chromeVisible.toggle() }
+                        if chromeVisible { scheduleAutoHide() } else { hideTask?.cancel() }
                     }
             }
 
@@ -297,6 +318,7 @@ private struct MVPlayerView: View {
                     if chromeVisible {
                         HStack(spacing: 46) {
                             Button {
+                                poke()
                                 model.previous()
                             } label: {
                                 Image(systemName: "backward.fill")
@@ -306,6 +328,7 @@ private struct MVPlayerView: View {
                             .disabled(!model.canPrev)
 
                             Button {
+                                poke()
                                 model.toggle()
                             } label: {
                                 Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
@@ -315,6 +338,7 @@ private struct MVPlayerView: View {
                             }
 
                             Button {
+                                poke()
                                 model.next()
                             } label: {
                                 Image(systemName: "forward.fill")
@@ -359,6 +383,7 @@ private struct MVPlayerView: View {
                                         .onEnded { _ in
                                             model.seek(to: scrubValue)
                                             isScrubbing = false
+                                            poke()
                                         })
                                 }
                                 .frame(height: 24)
@@ -371,19 +396,26 @@ private struct MVPlayerView: View {
 
                             HStack {
                                 Button {
+                                    hideTask?.cancel()
                                     showList = true
                                 } label: {
                                     Image(systemName: "list.bullet")
                                         .font(.system(size: 20))
                                         .foregroundStyle(.white.opacity(0.85))
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
                                 Spacer()
                                 Button {
+                                    poke()
                                     model.cycleSpeed()
                                 } label: {
                                     Text(model.speed == 1.0 ? "倍速 正常" : "倍速 \(String(format: "%g", model.speed))")
                                         .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(.white.opacity(0.85))
+                                        .padding(.horizontal, 10)
+                                        .frame(height: 44)
+                                        .contentShape(Rectangle())
                                 }
                             }
                         }
@@ -411,9 +443,11 @@ private struct MVPlayerView: View {
         .onAppear {
             // 屏幕常亮；横屏旋转由 MVPresenter 呈现完成后触发，避免与呈现动画竞争。
             IdleTimerKeeper.shared.set("player-landscape", true)
+            scheduleAutoHide()
             Task { await model.loadCurrent() }
         }
         .onDisappear {
+            hideTask?.cancel()
             // 退出时恢复竖屏 + 取消常亮。
             OrientationLock.shared.exitLandscape()
             IdleTimerKeeper.shared.set("player-landscape", false)
