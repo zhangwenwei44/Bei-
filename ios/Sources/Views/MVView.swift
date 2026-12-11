@@ -241,7 +241,7 @@ private struct MVListRow: View {
         } label: {
             HStack(spacing: 12) {
                 ZStack(alignment: .center) {
-                    CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 8,
+                    CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 5,
                                displayWidth: 120, displayHeight: 68)
                         .frame(width: 120, height: 68)
                         .clipped()
@@ -283,7 +283,7 @@ struct AudioRow: Identifiable {
     let id: String
     let title: String
     let artist: String
-    let coverURL: URL?
+    var coverURL: URL?
 }
 
 // MARK: - MV 横屏全屏播放器
@@ -304,10 +304,9 @@ private struct MVPlayerView: View {
         self.queue = queue
         self.audioQueue = audioQueue
         self.audioIndex = audioIndex
-        _model = StateObject(wrappedValue: MVPlayerModel(queue: queue, index: index))
+        _model = StateObject(wrappedValue: MVPlayerModel(
+            mvQueue: queue, mvIndex: index, audioRows: audioQueue, audioIndex: audioIndex))
     }
-
-    private var current: MVItem { model.queue[model.index] }
 
     /// 闲置 3.5 秒后自动隐藏整套控件；有新操作则重置计时。
     private func scheduleAutoHide() {
@@ -383,7 +382,7 @@ private struct MVPlayerView: View {
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
-                        Text("\(current.title) - \(current.artist)")
+                        Text("\(model.currentTitle) - \(model.currentArtist)")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
@@ -490,7 +489,7 @@ private struct MVPlayerView: View {
                             }
                         }
                         .padding(.horizontal, 18)
-                        .padding(.bottom, 36)
+                        .padding(.bottom, 48)
                     }
                 }
             }
@@ -502,14 +501,14 @@ private struct MVPlayerView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { showList = false }
                     if audioQueue.isEmpty {
-                        MVQueuePanel(queue: model.queue, currentIndex: model.index) { idx in
+                        MVQueuePanel(queue: model.mvQueue, currentIndex: model.mvIndex) { idx in
                             model.jump(to: idx)
                             showList = false
                         }
                         .frame(width: 300)
                     } else {
-                        AudioQueuePanel(rows: audioQueue, currentIndex: audioIndex) { row in
-                            Task { await model.searchAndPlay(title: row.title, artist: row.artist) }
+                        AudioQueuePanel(rows: audioQueue, currentIndex: model.audioIndex) { row in
+                            Task { await model.selectAudio(row) }
                             showList = false
                         }
                         .frame(width: 300)
@@ -558,7 +557,7 @@ private struct MVQueuePanel: View {
                             onPick(offset)
                         } label: {
                             HStack(spacing: 12) {
-                                CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 8,
+                                CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 5,
                                            displayWidth: 72, displayHeight: 44)
                                     .frame(width: 72, height: 44)
                                     .clipped()
@@ -616,7 +615,7 @@ private struct AudioQueuePanel: View {
                             onPick(row)
                         } label: {
                             HStack(spacing: 12) {
-                                CoverImage(url: row.coverURL, seed: row.title, size: 120, corner: 8,
+                                CoverImage(url: row.coverURL, seed: row.title, size: 120, corner: 5,
                                            displayWidth: 72, displayHeight: 44)
                                     .frame(width: 72, height: 44)
                                     .clipped()
@@ -650,27 +649,45 @@ private struct AudioQueuePanel: View {
     }
 }
 
-/// MV 播放器模型：持有队列与当前位置，支持上一首 / 下一首、拖动进度；退出时暂停释放。
+/// MV 播放器模型：有带入歌曲列表时，上下一首按列表切并逐首搜 MV；
+/// 否则按 MV 搜索结果队列切歌。退出时暂停释放。
 @MainActor
 private final class MVPlayerModel: ObservableObject {
     let player: AVPlayer
-    var queue: [MVItem]
-    @Published var index: Int
+    var mvQueue: [MVItem]
+    @Published var mvIndex: Int
+    var audioRows: [AudioRow]
+    @Published var audioIndex: Int
+
     @Published var isPlaying = false
     @Published var loading = true
     @Published var error: String?
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
 
-    var canPrev: Bool { index > 0 }
-    var canNext: Bool { index < queue.count - 1 }
+    var usesAudio: Bool { !audioRows.isEmpty }
+    var canPrev: Bool { usesAudio ? audioIndex > 0 : mvIndex > 0 }
+    var canNext: Bool { usesAudio ? audioIndex < audioRows.count - 1 : mvIndex < mvQueue.count - 1 }
+
+    var currentTitle: String {
+        if usesAudio, audioRows.indices.contains(audioIndex) { return audioRows[audioIndex].title }
+        if mvQueue.indices.contains(mvIndex) { return mvQueue[mvIndex].title }
+        return ""
+    }
+    var currentArtist: String {
+        if usesAudio, audioRows.indices.contains(audioIndex) { return audioRows[audioIndex].artist }
+        if mvQueue.indices.contains(mvIndex) { return mvQueue[mvIndex].artist }
+        return ""
+    }
 
     private var endObserver: NSObjectProtocol?
     private var timeObserver: Any?
 
-    init(queue: [MVItem], index: Int) {
-        self.queue = queue
-        self.index = index
+    init(mvQueue: [MVItem], mvIndex: Int, audioRows: [AudioRow], audioIndex: Int) {
+        self.mvQueue = mvQueue
+        self.mvIndex = mvIndex
+        self.audioRows = audioRows
+        self.audioIndex = audioIndex
         player = AVPlayer()
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
@@ -689,12 +706,12 @@ private final class MVPlayerModel: ObservableObject {
     }
 
     func loadCurrent() async {
-        guard queue.indices.contains(index) else { return }
+        guard mvQueue.indices.contains(mvIndex) else { return }
         loading = true
         error = nil
         currentTime = 0
         duration = 0
-        let item = queue[index]
+        let item = mvQueue[mvIndex]
         let result = await KugouClient.shared.mvVideoURL(hash: item.hash)
         guard let url = result.url else {
             error = result.error ?? "MV 解析失败，请稍后再试"
@@ -711,33 +728,55 @@ private final class MVPlayerModel: ObservableObject {
 
     func previous() {
         guard canPrev else { return }
-        index -= 1
-        Task { await loadCurrent() }
+        if usesAudio {
+            audioIndex -= 1
+            let row = audioRows[audioIndex]
+            Task { await searchAndPlay(row) }
+        } else {
+            mvIndex -= 1
+            Task { await loadCurrent() }
+        }
     }
 
     func next() {
         guard canNext else { return }
-        index += 1
-        Task { await loadCurrent() }
+        if usesAudio {
+            audioIndex += 1
+            let row = audioRows[audioIndex]
+            Task { await searchAndPlay(row) }
+        } else {
+            mvIndex += 1
+            Task { await loadCurrent() }
+        }
     }
 
     func jump(to target: Int) {
-        guard queue.indices.contains(target), target != index else { return }
-        index = target
+        guard mvQueue.indices.contains(target), target != mvIndex else { return }
+        mvIndex = target
         Task { await loadCurrent() }
     }
 
-    /// 点当前歌曲列表里的某一首：按「歌名 + 歌手」重新搜 MV 并替换队列播放。
-    func searchAndPlay(title: String, artist: String) async {
-        let keyword = [title, artist]
+    /// 点当前歌曲列表里的某一首：定位到该行并按「歌名 + 歌手」搜 MV 播放。
+    func selectAudio(_ row: AudioRow) async {
+        if let i = audioRows.firstIndex(where: { $0.id == row.id }) { audioIndex = i }
+        await searchAndPlay(row)
+    }
+
+    /// 按歌曲行搜索对应 MV，替换 MV 队列并播放第一支结果。
+    func searchAndPlay(_ row: AudioRow) async {
+        let keyword = [row.title, row.artist]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         guard !keyword.isEmpty else { return }
         let results = await KugouClient.shared.searchMV(keyword: keyword, pageSize: 20)
         guard !results.isEmpty else { return }
-        queue = results
-        index = 0
+        mvQueue = results
+        mvIndex = 0
+        // 用搜到的 MV 封面替换该行原来的专辑封面，列表缩略图显示 MV 图片。
+        if usesAudio, audioRows.indices.contains(audioIndex) {
+            audioRows[audioIndex].coverURL = results[0].coverURL
+        }
         await loadCurrent()
     }
 
