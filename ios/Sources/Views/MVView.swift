@@ -489,7 +489,7 @@ private struct MVPlayerView: View {
                             }
                         }
                         .padding(.horizontal, 18)
-                        .padding(.bottom, 48)
+                        .padding(.bottom, 8)
                     }
                 }
             }
@@ -522,6 +522,7 @@ private struct MVPlayerView: View {
             IdleTimerKeeper.shared.set("player-landscape", true)
             scheduleAutoHide()
             Task { await model.loadCurrent() }
+            model.prefetchCovers()
         }
         .onDisappear {
             hideTask?.cancel()
@@ -778,6 +779,25 @@ private final class MVPlayerModel: ObservableObject {
             audioRows[audioIndex].coverURL = results[0].coverURL
         }
         await loadCurrent()
+    }
+
+    /// 后台逐首搜 MV，把列表每一行的专辑封面替换成对应 MV 封面（只取首条结果）。
+    func prefetchCovers() {
+        guard usesAudio else { return }
+        Task {
+            for i in audioRows.indices {
+                let row = audioRows[i]
+                let keyword = [row.title, row.artist]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                guard !keyword.isEmpty else { continue }
+                let results = await KugouClient.shared.searchMV(keyword: keyword, pageSize: 1)
+                if let cover = results.first?.coverURL {
+                    audioRows[i].coverURL = cover
+                }
+            }
+        }
     }
 
     func toggle() {
