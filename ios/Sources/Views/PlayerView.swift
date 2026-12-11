@@ -440,6 +440,13 @@ struct PlayerView: View {
         Haptics.light()
     }
 
+    /// 🔴 v3.4.14：点 MV 标签，按当前歌曲「歌名 + 歌手」搜 MV 并进入横屏播放器。
+    private func openMV() {
+        guard let song = store.current else { return }
+        MVPlayerLauncher.shared.play(title: song.title, artist: song.artist)
+        Haptics.light()
+    }
+
     /// 从可能包含多位歌手的字符串里取第一位，兼容中文顿号 / & / 斜杠 / 逗号。
     fileprivate static func firstArtistName(_ raw: String) -> String {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -472,6 +479,16 @@ struct PlayerView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(1)
+                }
+                .buttonStyle(.plain)
+                // 🔴 v3.4.14：歌手名后加 MV 标签，点击按「歌名 - 歌手」搜索并播放这首的 MV。
+                Button { openMV() } label: {
+                    Text("MV")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 vipPill
@@ -3915,6 +3932,21 @@ struct KugouLyricsPage: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.78))
                         .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                // 🔴 v3.4.14：歌词页歌手名后同样提供 MV 入口。
+                Button {
+                    guard let song = store.current else { return }
+                    MVPlayerLauncher.shared.play(title: song.title, artist: song.artist)
+                    Haptics.light()
+                } label: {
+                    Text("MV")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 3)
+                            .stroke(.white.opacity(0.32), lineWidth: 0.8))
                 }
                 .buttonStyle(.plain)
                 tag("VIP")

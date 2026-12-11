@@ -32,7 +32,7 @@ struct MVView: View {
                         if searchResults.isEmpty {
                             emptyState
                         } else {
-                            sectionRow(title: "搜索结果", items: searchResults)
+                            searchResultList(items: searchResults)
                         }
                     } else if sections.isEmpty {
                         emptyState
@@ -126,6 +126,26 @@ struct MVView: View {
         }
     }
 
+    // MARK: 搜索结果列表（纵向行式）
+
+    private func searchResultList(items: [MVItem]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("搜索结果")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(AppStyle.primaryText)
+                .padding(.horizontal, 16)
+
+            LazyVStack(spacing: 14) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { offset, item in
+                    MVListRow(item: item) {
+                        open(queue: items, index: offset)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
     // MARK: 数据加载
 
     private func loadSections() async {
@@ -204,6 +224,54 @@ private struct MVSectionCard: View {
                     .lineLimit(1)
                     .frame(width: 168, alignment: .leading)
             }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 搜索结果列表行（封面缩略 + 歌名 + 歌手 + 时长）
+
+private struct MVListRow: View {
+    let item: MVItem
+    let onTap: () -> Void
+
+    var body: some View {
+        Button {
+            onTap()
+        } label: {
+            HStack(spacing: 12) {
+                ZStack(alignment: .center) {
+                    CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 8,
+                               displayWidth: 120, displayHeight: 68)
+                        .frame(width: 120, height: 68)
+                        .clipped()
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 24))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .shadow(radius: 4)
+                    Text(Double(item.duration).clockString)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 5))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(5)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(AppStyle.primaryText)
+                        .lineLimit(2)
+                    Text(item.artist)
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppStyle.secondaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -314,44 +382,7 @@ private struct MVPlayerView: View {
 
                     Spacer()
 
-                    // 中央播放控制
-                    if chromeVisible {
-                        HStack(spacing: 46) {
-                            Button {
-                                poke()
-                                model.previous()
-                            } label: {
-                                Image(systemName: "backward.fill")
-                                    .font(.system(size: 28))
-                                    .foregroundStyle(model.canPrev ? .white.opacity(0.85) : .white.opacity(0.3))
-                            }
-                            .disabled(!model.canPrev)
-
-                            Button {
-                                poke()
-                                model.toggle()
-                            } label: {
-                                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 38))
-                                    .foregroundStyle(.white)
-                                    .padding(18)
-                            }
-
-                            Button {
-                                poke()
-                                model.next()
-                            } label: {
-                                Image(systemName: "forward.fill")
-                                    .font(.system(size: 28))
-                                    .foregroundStyle(model.canNext ? .white.opacity(0.85) : .white.opacity(0.3))
-                            }
-                            .disabled(!model.canNext)
-                        }
-                    }
-
-                    Spacer()
-
-                    // 底部：进度条 + 操作行
+                    // 底部：进度条 + 控制行（三键左下、列表右下）
                     if chromeVisible {
                         VStack(spacing: 12) {
                             HStack(spacing: 12) {
@@ -394,7 +425,45 @@ private struct MVPlayerView: View {
                                     .frame(minWidth: 40, alignment: .trailing)
                             }
 
-                            HStack {
+                            // 控制行：三键左下角，列表按钮右下角
+                            HStack(spacing: 26) {
+                                HStack(spacing: 30) {
+                                    Button {
+                                        poke()
+                                        model.previous()
+                                    } label: {
+                                        Image(systemName: "backward.fill")
+                                            .font(.system(size: 24))
+                                            .foregroundStyle(model.canPrev ? .white.opacity(0.85) : .white.opacity(0.3))
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .disabled(!model.canPrev)
+
+                                    Button {
+                                        poke()
+                                        model.toggle()
+                                    } label: {
+                                        Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                                            .font(.system(size: 30))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+
+                                    Button {
+                                        poke()
+                                        model.next()
+                                    } label: {
+                                        Image(systemName: "forward.fill")
+                                            .font(.system(size: 24))
+                                            .foregroundStyle(model.canNext ? .white.opacity(0.85) : .white.opacity(0.3))
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .disabled(!model.canNext)
+                                }
+                                Spacer()
                                 Button {
                                     hideTask?.cancel()
                                     showList = true
@@ -405,22 +474,10 @@ private struct MVPlayerView: View {
                                         .frame(width: 44, height: 44)
                                         .contentShape(Rectangle())
                                 }
-                                Spacer()
-                                Button {
-                                    poke()
-                                    model.cycleSpeed()
-                                } label: {
-                                    Text(model.speed == 1.0 ? "倍速 正常" : "倍速 \(String(format: "%g", model.speed))")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.85))
-                                        .padding(.horizontal, 10)
-                                        .frame(height: 44)
-                                        .contentShape(Rectangle())
-                                }
                             }
                         }
                         .padding(.horizontal, 18)
-                        .padding(.bottom, 16)
+                        .padding(.bottom, 24)
                     }
                 }
             }
@@ -514,7 +571,7 @@ private struct MVQueuePanel: View {
     }
 }
 
-/// MV 播放器模型：持有队列与当前位置，支持上一首 / 下一首、拖动进度、倍速；退出时暂停释放。
+/// MV 播放器模型：持有队列与当前位置，支持上一首 / 下一首、拖动进度；退出时暂停释放。
 @MainActor
 private final class MVPlayerModel: ObservableObject {
     let player: AVPlayer
@@ -525,7 +582,6 @@ private final class MVPlayerModel: ObservableObject {
     @Published var error: String?
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
-    @Published var speed: Double = 1.0
 
     var canPrev: Bool { index > 0 }
     var canNext: Bool { index < queue.count - 1 }
@@ -570,7 +626,6 @@ private final class MVPlayerModel: ObservableObject {
         player.replaceCurrentItem(with: avItem)
         installTimeObserver()
         player.play()
-        player.rate = Float(speed)
         isPlaying = true
         loading = false
     }
@@ -596,7 +651,6 @@ private final class MVPlayerModel: ObservableObject {
     func toggle() {
         if player.rate == 0 {
             player.play()
-            player.rate = Float(speed)
             isPlaying = true
         } else {
             player.pause()
@@ -608,13 +662,6 @@ private final class MVPlayerModel: ObservableObject {
         let t = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         player.seek(to: t)
         currentTime = seconds
-    }
-
-    func cycleSpeed() {
-        let speeds = [1.0, 1.25, 1.5, 2.0]
-        let i = speeds.firstIndex(of: speed) ?? 0
-        speed = speeds[(i + 1) % speeds.count]
-        if isPlaying { player.rate = Float(speed) }
     }
 
     private func installTimeObserver() {
@@ -691,15 +738,22 @@ private final class MVPresenter {
         mainWindow?.rootViewController
     }
 
+    /// 走到最顶层已呈现的 VC：MV 可能从主播放页之上再 present，
+    /// 根控制器的 presentedViewController 已是播放页，不能再用它做呈现基准。
+    private var topmostViewController: UIViewController? {
+        guard var vc = rootViewController else { return nil }
+        while let p = vc.presentedViewController { vc = p }
+        return vc
+    }
+
     func present(queue: [MVItem], index: Int) {
-        guard currentVC == nil, let root = rootViewController,
-              root.presentedViewController == nil else { return }
+        guard currentVC == nil, let top = topmostViewController else { return }
         let host = MVHostingController(rootView: MVPlayerView(queue: queue, index: index))
         host.modalPresentationStyle = .fullScreen
         host.modalTransitionStyle = .crossDissolve
         host.modalPresentationCapturesStatusBarAppearance = true
         currentVC = host
-        root.present(host, animated: true) {
+        top.present(host, animated: true) {
             // 🔴 等呈现动画结束、视图完成首帧布局后再转横屏；
             // 提前旋转会让 SwiftUI 视图按竖屏几何锁定，控制条与视频层错位。
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
@@ -712,11 +766,31 @@ private final class MVPresenter {
 
     func dismiss() {
         // 优先收编强引用的 VC；兜底取最顶层 presented VC，避免弱引用丢失导致返回无反应。
-        let target = currentVC ?? rootViewController?.presentedViewController
+        let target = currentVC ?? topmostViewController
         currentVC = nil
         guard let vc = target else { return }
         vc.dismiss(animated: true) {
             OrientationLock.shared.exitLandscape()
+        }
+    }
+}
+
+/// 从音乐播放页按「歌名 + 歌手」搜 MV 并进入横屏播放器的公开入口。
+@MainActor
+final class MVPlayerLauncher {
+    static let shared = MVPlayerLauncher()
+    private init() {}
+
+    func play(title: String, artist: String) {
+        let keyword = [title, artist]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !keyword.isEmpty else { return }
+        Task {
+            let results = await KugouClient.shared.searchMV(keyword: keyword, pageSize: 20)
+            guard !results.isEmpty else { return }
+            MVPresenter.shared.present(queue: results, index: 0)
         }
     }
 }
