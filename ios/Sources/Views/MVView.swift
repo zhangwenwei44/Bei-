@@ -215,7 +215,10 @@ private struct MVPlayerView: View {
     let queue: [MVItem]
 
     @StateObject private var model: MVPlayerModel
-    @State private var controlsVisible = true
+    @State private var chromeVisible = true
+    @State private var showList = false
+    @State private var isScrubbing = false
+    @State private var scrubValue: Double = 0
 
     init(queue: [MVItem], index: Int) {
         self.queue = queue
@@ -223,6 +226,11 @@ private struct MVPlayerView: View {
     }
 
     private var current: MVItem { model.queue[model.index] }
+    private var displayTime: Double { isScrubbing ? scrubValue : model.currentTime }
+    private var progress: Double {
+        guard model.duration > 0 else { return 0 }
+        return min(1, max(0, displayTime / model.duration))
+    }
 
     var body: some View {
         ZStack {
@@ -256,74 +264,137 @@ private struct MVPlayerView: View {
                 MVPlayerLayer(player: model.player)
                     .ignoresSafeArea()
                     .onTapGesture {
-                        withAnimation { controlsVisible.toggle() }
+                        withAnimation { chromeVisible.toggle() }
                     }
             }
 
-            // 顶部关闭按钮：任何状态下都常驻，避免失败后页面卡死退不出。
-            VStack {
-                HStack {
-                    Button {
-                        MVPresenter.shared.dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(10)
-                            .background(.black.opacity(0.35), in: Circle())
-                    }
-                    Spacer()
-                }
-                .padding(16)
-                Spacer()
-            }
-
-            if controlsVisible, !model.loading, model.error == nil {
-                VStack(spacing: 14) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(current.title)
-                                .font(.system(size: 17, weight: .bold))
+            if !model.loading, model.error == nil {
+                VStack(spacing: 0) {
+                    // 顶部栏：返回 + 歌名 - 歌手
+                    HStack(spacing: 12) {
+                        Button {
+                            MVPresenter.shared.dismiss()
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(.white)
-                                .lineLimit(2)
-                            Text(current.artist)
-                                .font(.system(size: 13))
-                                .foregroundStyle(.white.opacity(0.7))
                         }
+                        Text("\(current.title) - \(current.artist)")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
                         Spacer()
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 14)
+                    .opacity(chromeVisible ? 1 : 0)
 
-                    HStack(spacing: 28) {
-                        Button {
-                            model.previous()
-                        } label: {
-                            Image(systemName: "backward.fill")
-                                .font(.system(size: 26))
-                                .foregroundStyle(model.canPrev ? .white : .white.opacity(0.3))
-                        }
-                        .disabled(!model.canPrev)
+                    Spacer()
 
-                        Button {
-                            model.toggle()
-                        } label: {
-                            Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 52))
-                                .foregroundStyle(.white)
-                        }
+                    // 中央播放控制
+                    if chromeVisible {
+                        HStack(spacing: 46) {
+                            Button {
+                                model.previous()
+                            } label: {
+                                Image(systemName: "backward.fill")
+                                    .font(.system(size: 28))
+                                    .foregroundStyle(model.canPrev ? .white.opacity(0.85) : .white.opacity(0.3))
+                            }
+                            .disabled(!model.canPrev)
 
-                        Button {
-                            model.next()
-                        } label: {
-                            Image(systemName: "forward.fill")
-                                .font(.system(size: 26))
-                                .foregroundStyle(model.canNext ? .white : .white.opacity(0.3))
+                            Button {
+                                model.toggle()
+                            } label: {
+                                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 38))
+                                    .foregroundStyle(.white)
+                                    .padding(18)
+                            }
+
+                            Button {
+                                model.next()
+                            } label: {
+                                Image(systemName: "forward.fill")
+                                    .font(.system(size: 28))
+                                    .foregroundStyle(model.canNext ? .white.opacity(0.85) : .white.opacity(0.3))
+                            }
+                            .disabled(!model.canNext)
                         }
-                        .disabled(!model.canNext)
+                    }
+
+                    Spacer()
+
+                    // 底部：进度条 + 操作行
+                    if chromeVisible {
+                        VStack(spacing: 12) {
+                            HStack(spacing: 12) {
+                                Text(displayTime.clockString)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.8))
+                                    .frame(minWidth: 40, alignment: .leading)
+
+                                GeometryReader { geo in
+                                    let w = geo.size.width
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(.white.opacity(0.30)).frame(height: 3)
+                                        Capsule().fill(.white).frame(width: progress * w, height: 3)
+                                        Circle().fill(.white)
+                                            .frame(width: 12, height: 12)
+                                            .offset(x: progress * w - 6)
+                                    }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                                    .contentShape(Rectangle())
+                                    .gesture(DragGesture(minimumDistance: 0)
+                                        .onChanged { v in
+                                            guard model.duration > 0, w > 0 else { return }
+                                            if !isScrubbing {
+                                                isScrubbing = true
+                                                scrubValue = model.currentTime
+                                            }
+                                            scrubValue = min(1, max(0, v.location.x / w)) * model.duration
+                                        }
+                                        .onEnded { _ in
+                                            model.seek(to: scrubValue)
+                                            isScrubbing = false
+                                        })
+                                }
+                                .frame(height: 24)
+
+                                Text(model.duration.clockString)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.8))
+                                    .frame(minWidth: 40, alignment: .trailing)
+                            }
+
+                            HStack {
+                                Button {
+                                    showList = true
+                                } label: {
+                                    Image(systemName: "list.bullet")
+                                        .font(.system(size: 20))
+                                        .foregroundStyle(.white.opacity(0.85))
+                                }
+                                Spacer()
+                                Button {
+                                    model.cycleSpeed()
+                                } label: {
+                                    Text(model.speed == 1.0 ? "倍速 正常" : "倍速 \(String(format: "%g", model.speed))")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.85))
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 16)
                     }
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .background(LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom))
+            }
+        }
+        .sheet(isPresented: $showList) {
+            MVQueueList(queue: model.queue, currentIndex: model.index) { idx in
+                model.jump(to: idx)
+                showList = false
             }
         }
         .onAppear {
@@ -339,7 +410,49 @@ private struct MVPlayerView: View {
     }
 }
 
-/// MV 播放器模型：持有队列与当前位置，支持上一首 / 下一首；退出时暂停释放。
+/// 横屏播放器内的队列列表（底部弹出）。
+private struct MVQueueList: View {
+    let queue: [MVItem]
+    let currentIndex: Int
+    let onPick: (Int) -> Void
+
+    var body: some View {
+        CompatNavigationStack {
+            List {
+                ForEach(Array(queue.enumerated()), id: \.element.id) { offset, item in
+                    Button {
+                        onPick(offset)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text("\(offset + 1)")
+                                .font(.system(size: 13))
+                                .foregroundStyle(offset == currentIndex ? AppStyle.accent : AppStyle.secondaryText)
+                                .frame(width: 20)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.title)
+                                    .font(.system(size: 14, weight: offset == currentIndex ? .semibold : .regular))
+                                    .foregroundStyle(AppStyle.primaryText)
+                                Text(item.artist)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(AppStyle.secondaryText)
+                            }
+                            Spacer()
+                            if offset == currentIndex {
+                                Image(systemName: "speaker.wave.2.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(AppStyle.accent)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("MV 列表")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+/// MV 播放器模型：持有队列与当前位置，支持上一首 / 下一首、拖动进度、倍速；退出时暂停释放。
 @MainActor
 private final class MVPlayerModel: ObservableObject {
     let player: AVPlayer
@@ -348,11 +461,15 @@ private final class MVPlayerModel: ObservableObject {
     @Published var isPlaying = false
     @Published var loading = true
     @Published var error: String?
+    @Published var currentTime: Double = 0
+    @Published var duration: Double = 0
+    @Published var speed: Double = 1.0
 
     var canPrev: Bool { index > 0 }
     var canNext: Bool { index < queue.count - 1 }
 
     private var endObserver: NSObjectProtocol?
+    private var timeObserver: Any?
 
     init(queue: [MVItem], index: Int) {
         self.queue = queue
@@ -369,6 +486,7 @@ private final class MVPlayerModel: ObservableObject {
 
     deinit {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
         player.pause()
         player.replaceCurrentItem(with: nil)
     }
@@ -377,6 +495,8 @@ private final class MVPlayerModel: ObservableObject {
         guard queue.indices.contains(index) else { return }
         loading = true
         error = nil
+        currentTime = 0
+        duration = 0
         let item = queue[index]
         let result = await KugouClient.shared.mvVideoURL(hash: item.hash)
         guard let url = result.url else {
@@ -384,8 +504,11 @@ private final class MVPlayerModel: ObservableObject {
             loading = false
             return
         }
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        let avItem = AVPlayerItem(url: url)
+        player.replaceCurrentItem(with: avItem)
+        installTimeObserver()
         player.play()
+        player.rate = speed
         isPlaying = true
         loading = false
     }
@@ -402,13 +525,50 @@ private final class MVPlayerModel: ObservableObject {
         Task { await loadCurrent() }
     }
 
+    func jump(to target: Int) {
+        guard queue.indices.contains(target), target != index else { return }
+        index = target
+        Task { await loadCurrent() }
+    }
+
     func toggle() {
         if player.rate == 0 {
             player.play()
+            player.rate = speed
             isPlaying = true
         } else {
             player.pause()
             isPlaying = false
+        }
+    }
+
+    func seek(to seconds: Double) {
+        let t = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+        player.seek(to: t)
+        currentTime = seconds
+    }
+
+    func cycleSpeed() {
+        let speeds = [1.0, 1.25, 1.5, 2.0]
+        let i = speeds.firstIndex(of: speed) ?? 0
+        speed = speeds[(i + 1) % speeds.count]
+        if isPlaying { player.rate = speed }
+    }
+
+    private func installTimeObserver() {
+        guard timeObserver == nil else { return }
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 2),
+            queue: .main
+        ) { [weak self] t in
+            Task { @MainActor in
+                guard let self else { return }
+                self.currentTime = t.seconds
+                if self.duration <= 0,
+                   let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 {
+                    self.duration = d
+                }
+            }
         }
     }
 }
