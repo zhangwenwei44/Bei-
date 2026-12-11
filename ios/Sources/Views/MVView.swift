@@ -508,7 +508,7 @@ private final class MVPlayerModel: ObservableObject {
         player.replaceCurrentItem(with: avItem)
         installTimeObserver()
         player.play()
-        player.rate = speed
+        player.rate = Float(speed)
         isPlaying = true
         loading = false
     }
@@ -534,7 +534,7 @@ private final class MVPlayerModel: ObservableObject {
     func toggle() {
         if player.rate == 0 {
             player.play()
-            player.rate = speed
+            player.rate = Float(speed)
             isPlaying = true
         } else {
             player.pause()
@@ -552,7 +552,7 @@ private final class MVPlayerModel: ObservableObject {
         let speeds = [1.0, 1.25, 1.5, 2.0]
         let i = speeds.firstIndex(of: speed) ?? 0
         speed = speeds[(i + 1) % speeds.count]
-        if isPlaying { player.rate = speed }
+        if isPlaying { player.rate = Float(speed) }
     }
 
     private func installTimeObserver() {
