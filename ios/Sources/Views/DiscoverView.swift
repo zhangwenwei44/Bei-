@@ -1875,7 +1875,7 @@ struct DiscoverView: View {
             CoverImage(url: song.artworkURL,
                        fallbackKeys: song.coverFallbackKeys,
                        seed: "\(song.artist)-\(song.title)",
-                       size: 56, corner: 8)
+                       size: 56, corner: 5)
             VStack(alignment: .leading, spacing: 4) {
                 Text(song.cleanTitle)
                     .font(.system(size: 15, weight: .medium))

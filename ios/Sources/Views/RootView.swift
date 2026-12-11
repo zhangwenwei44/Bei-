@@ -471,7 +471,8 @@ struct MiniPlayer: View {
                                fallbackKeys: mini.song?.coverFallbackKeys ?? [],
                                seed: "\(mini.song?.artist ?? "")-\(mini.song?.title ?? "")",
                                size: 40,
-                               corner: 5)
+                               corner: 5,
+                               retainPreviousOnUpdate: true)
 
                     VStack(alignment: .leading, spacing: 2) {
                         // 第一行：歌曲名跑马灯；第二行：歌手名 + 紧跟其后的标签。

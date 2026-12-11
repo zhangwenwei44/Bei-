@@ -559,7 +559,8 @@ private struct MVQueuePanel: View {
                         } label: {
                             HStack(spacing: 12) {
                                 CoverImage(url: item.coverURL, seed: item.title, size: 120, corner: 5,
-                                           displayWidth: 72, displayHeight: 44)
+                                           displayWidth: 72, displayHeight: 44,
+                                           retainPreviousOnUpdate: true)
                                     .frame(width: 72, height: 44)
                                     .clipped()
                                 VStack(alignment: .leading, spacing: 3) {
@@ -617,7 +618,8 @@ private struct AudioQueuePanel: View {
                         } label: {
                             HStack(spacing: 12) {
                                 CoverImage(url: row.coverURL, seed: row.title, size: 120, corner: 5,
-                                           displayWidth: 72, displayHeight: 44)
+                                           displayWidth: 72, displayHeight: 44,
+                                           retainPreviousOnUpdate: true)
                                     .frame(width: 72, height: 44)
                                     .clipped()
                                 VStack(alignment: .leading, spacing: 3) {

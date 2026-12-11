@@ -72,11 +72,11 @@ final class OrientationLock: ObservableObject {
                     }
                 }
             UIViewController.attemptRotationToDeviceOrientation()
+        } else {
+            // iOS 15 及以下：KVC 改 UIDevice.orientation 是业界通用做法（App Store 安全）。
+            UIDevice.current.setValue(orientation.rawValue, forKey: "orientation")
+            UINavigationController.attemptRotationToDeviceOrientation()
         }
-        // iOS 15 及以下（以及 requestGeometryUpdate 未生效时的兜底）：
-        // KVC 改 UIDevice.orientation 是业界通用做法（App Store 安全）。
-        UIDevice.current.setValue(orientation.rawValue, forKey: "orientation")
-        UINavigationController.attemptRotationToDeviceOrientation()
     }
 }
 
