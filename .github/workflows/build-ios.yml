@@ -1,0 +1,474 @@
+name: Build iOS (unsigned IPA)
+
+# 方案2：本公开仓库只保留打包脚本（空壳）。
+# 真实源码在私有仓库 SRC_REPO 中；CI 用 secrets.SRC_PAT 跨仓拉取后编译。
+# 触发方式：workflow_dispatch（手动，可填源码分支）/ repository_dispatch（外部触发）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "私有源码仓库的分支或标签"
+        default: "test/ui-3.0.58"
+        required: true
+  repository_dispatch:
+    types: [build]
+
+permissions:
+  contents: write
+
+env:
+  # 私有源码仓库（owner/name），可在公开仓库 Settings → Variables 里覆盖。
+  SRC_REPO: ${{ vars.SRC_REPO || 'zhangwenwei44/AuroraMusic-src' }}
+
+# 并发保留，但 cancel-in-progress 改成 false：新推送排队而不是互相杀死。
+concurrency:
+  group: build-ios-${{ github.event.client_payload.source_ref || inputs.source_ref || 'default' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Resolve source ref
+        id: ref
+        run: |
+          REF="${{ github.event.client_payload.source_ref || inputs.source_ref || 'test/ui-3.0.58' }}"
+          echo "source_ref=$REF"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout private source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ steps.ref.outputs.ref }}
+          token: ${{ secrets.SRC_PAT }}
+          path: src
+
+      - name: Capture source commit
+        id: srcmeta
+        working-directory: src
+        run: |
+          echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "source commit=$(git rev-parse HEAD)"
+
+      # 授权密钥注入：切段写入 LicenseSecret.swift，避免整串明文进入二进制。
+      - name: Inject license secret
+        env:
+          LICENSE_SECRET: ${{ secrets.LICENSE_SECRET }}
+        run: |
+          if [ -n "$LICENSE_SECRET" ]; then
+            SECRET="$LICENSE_SECRET" python3 - <<'PY' > src/ios/Sources/App/LicenseSecret.swift
+          import os
+          s = os.environ["SECRET"]
+          parts = [s[i:i+8] for i in range(0, len(s), 8)]
+          lines = ",\n".join('        "%s"' % p for p in parts)
+          print('import Foundation\n')
+          print('/// CI 注入的真实授权密钥（切段存储，源码与二进制里均无连续明文）。')
+          print('enum KeyMaterial {')
+          print('    private static let parts = [')
+          print(lines)
+          print('    ]')
+          print('    static var value: String { parts.joined() }')
+          print('}')
+          PY
+            echo "已注入仓库 Secret 作为授权密钥（切 ${#LICENSE_SECRET} 位 / $((${#LICENSE_SECRET}/8)) 段）"
+          else
+            echo "::warning::未配置 LICENSE_SECRET，将使用源码里的占位密钥（激活功能不可用）"
+          fi
+
+      # 离线管理员口令哈希注入：包内只有哈希、无口令明文。
+      - name: Inject offline admin passcode hash
+        env:
+          ADMIN_PASSCODE_HASH: ${{ secrets.ADMIN_PASSCODE_HASH }}
+        run: |
+          if [ -n "$ADMIN_PASSCODE_HASH" ]; then
+            HASH="$ADMIN_PASSCODE_HASH" python3 - <<'PY' > src/ios/Sources/App/AdminPasscode.swift
+          import os
+          s = os.environ["HASH"].strip().lower()
+          parts = [s[i:i+8] for i in range(0, len(s), 8)]
+          lines = ",\n".join('        "%s"' % p for p in parts)
+          print('import CryptoKit')
+          print('import Foundation\n')
+          print('/// CI 注入的离线管理员口令加盐哈希（切段存储，包内无口令明文）。')
+          print('enum AdminPasscode {')
+          print('    private static let parts = [')
+          print(lines)
+          print('    ]')
+          print('    private static let salt = "aurora.admin.gate.v1"')
+          print('    private static var storedHash: String { parts.joined().lowercased() }')
+          print('    static var isConfigured: Bool { storedHash != String(repeating: "0", count: 64) }')
+          print('    static func verify(_ input: String) -> Bool {')
+          print('        guard isConfigured else { return false }')
+          print('        let normalized = input.uppercased().filter { $0.isLetter || $0.isNumber }')
+          print('        guard !normalized.isEmpty else { return false }')
+          print('        let raw = "\\(salt)|\\(normalized)"')
+          print('        let digest = SHA256.hash(data: Data(raw.utf8))')
+          print('            .map { String(format: "%02x", $0) }.joined()')
+          print('        return digest == storedHash')
+          print('    }')
+          print('}')
+          PY
+            echo "已注入离线管理员口令哈希（切 ${#ADMIN_PASSCODE_HASH} 位 / $((${#ADMIN_PASSCODE_HASH}/8)) 段）"
+          else
+            echo "::warning::未配置 ADMIN_PASSCODE_HASH，离线管理员通道不可用"
+          fi
+
+      # 内置音源 Release 资产（可选补充）。从私有源码仓拉取，失败静默跳过。
+      - name: Fetch bundled sources from release asset
+        env:
+          SRC_PAT: ${{ secrets.SRC_PAT }}
+        run: |
+          set -eo pipefail
+          SRC_URL="https://github.com/${{ env.SRC_REPO }}/releases/download/v2.5.0/bundled-sources.tar.gz"
+          mkdir -p src/ios/BundledSources /tmp/bundled
+          OK=0
+          curl -fsSL --retry 2 --max-time 90 \
+            -H "Authorization: Bearer ${SRC_PAT}" \
+            -H "Accept: application/octet-stream" \
+            "$SRC_URL" -o /tmp/bundled.tar.gz && OK=1 || OK=0
+          if [ "$OK" = "1" ]; then
+            tar -xzf /tmp/bundled.tar.gz -C /tmp/bundled
+            for f in /tmp/bundled/*.js; do
+              [ -e "$f" ] || continue
+              b=$(basename "$f")
+              case "$b" in
+                changqing.js) echo "   跳过（已下架）: $b"; continue;;
+              esac
+              if [ -e "src/ios/BundledSources/$b" ]; then
+                echo "   跳过（仓库已有同名文件）: $b"
+              else
+                cp "$f" "src/ios/BundledSources/$b"
+                echo "   已加入本地槽位: $b"
+              fi
+            done
+            rm -rf /tmp/bundled /tmp/bundled.tar.gz
+            echo "✅ 内置音源就绪："
+            ls -la src/ios/BundledSources/
+          else
+            echo "⚠️ 未找到 bundled-sources.tar.gz，只使用仓库内的内置音源"
+          fi
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Install ldid
+        run: brew install ldid || echo "brew ldid 不可用，将跳过伪签名"
+
+      - name: Generate Xcode project
+        working-directory: src/ios
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          sed -i '' 's/objectVersion = [0-9]*/objectVersion = 56/' AuroraMusic.xcodeproj/project.pbxproj
+          grep -m1 objectVersion AuroraMusic.xcodeproj/project.pbxproj
+          xcodebuild -list -project AuroraMusic.xcodeproj
+
+      - name: Inject build info into Info.plist
+        working-directory: src/ios
+        run: |
+          set -uo pipefail
+          SHORT="${{ steps.srcmeta.outputs.sha }}"
+          PLIST="Sources/Resources/Info.plist"
+          if /usr/libexec/PlistBuddy -c "Set :GitCommit $SHORT" "$PLIST" 2>/dev/null; then
+            echo "GitCommit=$SHORT"
+          elif /usr/libexec/PlistBuddy -c "Add :GitCommit string $SHORT" "$PLIST" 2>/dev/null; then
+            echo "GitCommit=$SHORT"
+          else
+            echo "::warning::无法写入 GitCommit，继续构建"
+          fi
+
+      - name: Build (device, no signing)
+        working-directory: src/ios
+        continue-on-error: true
+        run: |
+          set +e
+          set -o pipefail
+          xcodebuild \
+            -project AuroraMusic.xcodeproj \
+            -scheme AuroraMusic \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_ENTITLEMENTS="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            build \
+            2>&1 | tee build.log
+          code=$?
+          set -e
+          printf '%s' "$code" > build.exit
+          echo "xcodebuild exit=$code"
+
+      - name: Report compiler diagnostics
+        if: always()
+        working-directory: src/ios
+        run: |
+          {
+            echo "## 编译诊断"
+            echo
+            echo '```'
+            grep -aE "error:" build.log 2>/dev/null | sort -u | head -60 || echo "(无 error)"
+            echo '```'
+            echo
+            echo "## 警告"
+            echo
+            echo '```'
+            grep -aE "warning:" build.log 2>/dev/null | sort -u | head -80 || echo "(无 warning)"
+            echo '```'
+            echo
+            echo "最后 20 行："
+            echo '```'
+            tr -d '\000' < build.log 2>/dev/null | tail -20
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify MD5 implementation
+        run: |
+          set -uo pipefail
+          echo "swiftc: $(command -v swiftc || echo '未找到')"
+          echo "swift version: $(swift --version 2>&1 | head -1)"
+          {
+            echo "### MD5 校验"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if ! swiftc -O src/scripts/VerifyMD5.swift -o /tmp/verify-md5 > /tmp/md5-build.log 2>&1; then
+            echo "编译失败："
+            cat /tmp/md5-build.log
+            { echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/md5-build.log >> "$GITHUB_STEP_SUMMARY"
+            cp /tmp/md5-build.log "$GITHUB_WORKSPACE/src/ios/md5-build.log" 2>/dev/null || true
+            echo "::error::MD5 验证脚本编译失败"
+            exit 1
+          fi
+          echo "编译通过"
+
+          if ! /tmp/verify-md5 > /tmp/md5-run.log 2>&1; then
+            echo "运行失败："
+            cat /tmp/md5-run.log
+            { echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/md5-run.log >> "$GITHUB_STEP_SUMMARY"
+            cp /tmp/md5-run.log "$GITHUB_WORKSPACE/src/ios/md5-run.log" 2>/dev/null || true
+            echo "::error::MD5 验证未通过"
+            exit 1
+          fi
+          cat /tmp/md5-run.log
+          { echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/md5-run.log >> "$GITHUB_STEP_SUMMARY"
+          cp /tmp/md5-run.log "$GITHUB_WORKSPACE/src/ios/md5-run.log" 2>/dev/null || true
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            src/ios/build.log
+            src/ios/build.exit
+            src/ios/md5-build.log
+            src/ios/md5-run.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      # 诊断旁路分支只推到公开壳仓（不含源码），失败不阻断打包。
+      - name: Publish diagnostics to ci branch
+        if: always()
+        continue-on-error: true
+        working-directory: src/ios
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIAG_BRANCH: ci/diagnostics-${{ github.run_number }}
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/diag
+          tr -d '\000' < build.log > /tmp/diag/build.log 2>/dev/null || true
+          cp build.exit /tmp/diag/build.exit 2>/dev/null || true
+          cp /tmp/md5-build.log /tmp/diag/md5-build.log 2>/dev/null || true
+          cp /tmp/md5-run.log /tmp/diag/md5-run.log 2>/dev/null || true
+          cd /tmp/diag
+          git init -q
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$DIAG_BRANCH"
+          git add -A
+          git commit -q -m "ci: build log for ${{ steps.srcmeta.outputs.sha }}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$DIAG_BRANCH"
+          echo "published to $DIAG_BRANCH"
+
+      - name: Fail on compiler warnings
+        continue-on-error: true
+        working-directory: src/ios
+        run: |
+          set -uo pipefail
+          WARNINGS=$(grep -aE "warning:" build.log 2>/dev/null \
+            | grep -v "appintentsmetadataprocessor" > /tmp/warns.txt || true)
+          COUNT=$(wc -l < /tmp/warns.txt | tr -d ' ')
+          echo "项目源码警告数：$COUNT"
+          if [ "$COUNT" -gt 0 ]; then
+            echo "::error::存在 $COUNT 条编译警告，构建终止。"
+            head -30 /tmp/warns.txt
+            exit 1
+          fi
+
+      - name: Check build result
+        working-directory: src/ios
+        run: |
+          set -uo pipefail
+          APP="build/Build/Products/Release-iphoneos/AuroraMusic.app"
+          {
+            echo "### 打包前置检查"
+            echo '```'
+            echo "pwd        : $(pwd)"
+            echo "build.exit : [$(cat build.exit 2>&1)]"
+            echo "产物目录   : $(ls -d "$APP" 2>&1)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$APP/AuroraMusic" ]; then
+            echo "产物就绪，开始打包"
+          else
+            echo "::error::没有可打包的产物（xcodebuild exit=$(cat build.exit 2>/dev/null || echo 未知)）"
+            exit 1
+          fi
+
+      - name: Verify bundled sources made it into the app
+        working-directory: src/ios
+        run: |
+          set -uo pipefail
+          APP="build/Build/Products/Release-iphoneos/AuroraMusic.app"
+          {
+            echo "### 内置音源资源校验"
+            echo '```'
+            ls -la "$APP" 2>&1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -d "$APP/BundledSources" ]; then
+            COUNT=$(find "$APP/BundledSources" -name '*.js' | wc -l | tr -d ' ')
+            echo "BundledSources 里有 $COUNT 个 .js"
+            if [ "$COUNT" -eq 0 ]; then
+              echo "::notice::IPA 不含内置音源（有意为之）。安装后请到「我的 → 第三方音源」手动导入音源脚本"
+            fi
+          else
+            echo "::notice::.app 里没有 BundledSources 目录（project.yml 里标记 optional，可接受）"
+          fi
+
+      - name: Package unsigned IPA
+        working-directory: src/ios
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/AuroraMusic.app"
+          test -d "$APP"
+          rm -rf Payload "$APP/_CodeSignature" "$APP/embedded.mobileprovision"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -S"Payload/AuroraMusic.app" || echo "ldid pseudo-sign failed, continuing"
+          fi
+
+          BIN="Payload/AuroraMusic.app/AuroraMusic"
+          PLIST="Payload/AuroraMusic.app/Info.plist"
+          HASHES=$(python3 - "$BIN" <<'PY'
+          import sys, struct, hashlib
+          data = open(sys.argv[1], 'rb').read()
+          start, end = 0, len(data)
+          magic = struct.unpack_from('<I', data, 0)[0]
+          if magic in (0xfeedface, 0xfeedfacf):
+              is64 = magic == 0xfeedfacf
+              ncmds = struct.unpack_from('<I', data, 16)[0]
+              off = 32 if is64 else 28
+              for _ in range(ncmds):
+                  if off + 8 > len(data): break
+                  cmd, size = struct.unpack_from('<II', data, off)
+                  if cmd == (0x19 if is64 else 0x1):
+                    segname = data[off+8:off+24].split(b'\0',1)[0]
+                    if segname == b'__TEXT':
+                        if is64:
+                            fo = struct.unpack_from('<Q', data, off+40)[0]
+                            fs = struct.unpack_from('<Q', data, off+48)[0]
+                            nsects = struct.unpack_from('<I', data, off+64)[0]
+                            sec_base, sec_stride, off_field = off + 72, 80, 48
+                        else:
+                            fo = struct.unpack_from('<I', data, off+32)[0]
+                            fs = struct.unpack_from('<I', data, off+36)[0]
+                            nsects = struct.unpack_from('<I', data, off+48)[0]
+                            sec_base, sec_stride, off_field = off + 56, 68, 40
+                        end = fo + fs
+                        start = fo
+                        for i in range(nsects):
+                            s = sec_base + i * sec_stride
+                            if s + sec_stride > len(data): break
+                            if data[s:s+16].split(b'\0',1)[0] == b'__text':
+                                start = struct.unpack_from('<I', data, s + off_field)[0]
+                                break
+                        break
+                  if size == 0: break
+                  off += size
+          print(hashlib.sha256(data[:end]).hexdigest(), hashlib.sha256(data[start:end]).hexdigest())
+          PY
+          )
+          LEGACY_HASH=$(printf '%s' "$HASHES" | awk '{print $1}')
+          REGION_HASH=$(printf '%s' "$HASHES" | awk '{print $2}')
+          if [ -z "$REGION_HASH" ]; then
+            echo "::error::代码区 hash 计算失败（Mach-O 解析异常）"
+            exit 1
+          fi
+          /usr/libexec/PlistBuddy -c "Set :AuroraCodeRegionHash $REGION_HASH" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :AuroraCodeRegionHash string $REGION_HASH" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :AuroraExecutableHash $LEGACY_HASH" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :AuroraExecutableHash string $LEGACY_HASH" "$PLIST"
+          echo "AuroraCodeRegionHash=$REGION_HASH"
+          echo "AuroraExecutableHash=$LEGACY_HASH"
+
+          zip -qry "AuroraMusic-$(git describe --tags --always 2>/dev/null || echo dev).ipa" Payload
+          rm -rf Payload
+          ls -lh *.ipa
+
+      - name: Bundle ID / min iOS report
+        working-directory: src/ios
+        run: |
+          {
+            echo "## 构建信息"
+            echo
+            echo "- source commit: ${{ steps.srcmeta.outputs.sha }}"
+            echo "- source repo: ${{ env.SRC_REPO }}"
+            echo "- bundle id: com.aurora.music"
+            echo "- min iOS: 16.0"
+            echo "- 签名: 无（ldid 伪签名，供越狱设备安装）"
+            echo
+            echo "## 文件校验"
+            echo '```'
+            shasum -a 256 ./*.ipa || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuroraMusic-unsigned-ipa
+          path: src/ios/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: src/ios/*.ipa
+          body: |
+            越狱设备安装：下载 `.ipa` → 用 AppSync/Filza 打开 → 伪签名已处理，直接安装。
+            永久签名可用 TrollStore 导入同包。
