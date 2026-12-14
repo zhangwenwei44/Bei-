@@ -286,9 +286,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # 诊断旁路分支只推到公开壳仓（不含源码），失败不阻断打包。
+      # 诊断旁路分支已禁用：避免每次打包在公开壳仓累积大量诊断分支；
+      # 编译日志由 build-log 产物留存（retention 14 天）。如需排查可下载该产物。
       - name: Publish diagnostics to ci branch
-        if: always()
+        if: false
         continue-on-error: true
         working-directory: src/ios
         env:
