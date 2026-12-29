@@ -29,7 +29,7 @@ concurrency:
 jobs:
   build:
     name: Build unsigned IPA
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
 
     steps:
@@ -133,12 +133,7 @@ jobs:
           xcodegen --version
 
       - name: Install ldid
-        run: |
-          if command -v ldid >/dev/null 2>&1; then
-            echo "ldid 已就绪：$(command -v ldid)"
-          else
-            perl -e 'alarm 180; exec @ARGV' brew install ldid || echo "brew ldid 不可用，将跳过伪签名"
-          fi
+        run: brew install ldid || echo "brew ldid 不可用，将跳过伪签名"
 
       - name: Generate Xcode project
         working-directory: src/ios
